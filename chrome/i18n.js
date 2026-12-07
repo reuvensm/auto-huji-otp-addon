@@ -698,13 +698,30 @@
     return fallbackKey ? t(fallbackKey) : msg;
   }
 
+  function setFormattedText(el, text) {
+    const fragment = document.createDocumentFragment();
+    const parts = String(text).split(/(<strong>[\s\S]*?<\/strong>)/g);
+    for (const part of parts) {
+      if (!part) continue;
+      const match = part.match(/^<strong>([\s\S]*?)<\/strong>$/);
+      if (match) {
+        const strong = document.createElement("strong");
+        strong.textContent = match[1];
+        fragment.appendChild(strong);
+      } else {
+        fragment.appendChild(document.createTextNode(part));
+      }
+    }
+    el.replaceChildren(fragment);
+  }
+
   function applyDomTranslations(rootEl, vars) {
     const scope = rootEl || document;
     scope.querySelectorAll("[data-i18n]").forEach((el) => {
       el.textContent = t(el.getAttribute("data-i18n"), vars);
     });
     scope.querySelectorAll("[data-i18n-html]").forEach((el) => {
-      el.innerHTML = t(el.getAttribute("data-i18n-html"), vars);
+      setFormattedText(el, t(el.getAttribute("data-i18n-html"), vars));
     });
     scope.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
       el.setAttribute("placeholder", t(el.getAttribute("data-i18n-placeholder"), vars));
