@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Auto Prefix OTP",
-  "version": "1.2.1",
+  "version": "1.4.0",
   "description": "Unofficial helper that locally calculates TOTP and auto-fills ID and Prefix + OTP on login pages.",
   "homepage_url": "https://github.com/reuvensm/auto-huji-otp-addon",
   "icons": {
@@ -11,8 +11,15 @@
     "128": "icons/icon128.png"
   },
   "permissions": [
-    "storage"
+    "storage",
+    "https://idp.cc.huji.ac.il/*"
   ],
+  "background": {
+    "scripts": [
+      "vault.js",
+      "background.js"
+    ]
+  },
   "browser_action": {
     "default_popup": "options.html",
     "default_title": "Auto Prefix OTP Settings",

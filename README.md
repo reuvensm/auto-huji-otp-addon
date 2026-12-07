@@ -99,13 +99,17 @@ Safari requires Web Extensions to be wrapped in a native Xcode app container (re
 
 ## Features
 
-- **Automatic Form Fill** — Populates your 9-digit ID (`#hujicc-otp-username`) and `PIN Prefix + 6-digit OTP` (`#hujicc-otp-password`) the moment the HUJI SimpleSAML login page loads.
+- **Automatic Form Fill** — Populates both the **ID + OTP** form (`#hujicc-otp-username`, `#hujicc-otp-password`) and the **MailHuji + OTP** form (`#hujicc-username`, `#hujicc-password-input`) on the HUJI SimpleSAML login page.
 - **QR Code Paste, Drop & Upload** — Screenshot your HUJI OTP QR code (`Win + Shift + S` / `⌘ + Shift + 4`) and press **`Ctrl + V`** / **`⌘ + V`** directly in the popup, drag-and-drop a QR image, upload a file, or paste an `otpauth://` URI.
 - **Live 30-Second OTP Preview** — Displays your current 6-digit code with a real-time countdown bar and one-click **OTP** and **Copy Full** (`Prefix + OTP`) buttons.
 - **Auto-Refresh on Expiry** — Automatically updates the password field if the login tab stays open across a 30-second TOTP window boundary.
-- **Built-in Setup Guidance** — Includes a direct link to the official HUJI Authenticator tutorial and interactive `?` visual guides showing where to locate your PIN prefix and QR code.
+- **Built-in "How to Start" Manual** — Expandable, non-technical step-by-step setup guide (with direct link to the official HUJI OTP generation tutorial) plus interactive `?` visual hints showing where to locate your PIN prefix and QR code.
+- **Hebrew & English Support** — Full Hebrew (default, RTL) and English localization with an instant language switcher in the popup.
+- **Autosave** — Changes save automatically as you edit (enabled by default); toggle it off anytime to reveal the manual **Save Settings** button.
+- **Optional AES-256-GCM Vault Lock** — Encrypt your ID, PIN prefix, and TOTP secret locally at rest with a Master Password (PBKDF2-SHA256, 600,000 iterations), configurable auto-lock timer, and RAM-only unlocked sessions.
+- **Biometric & Passkey Unlock (WebAuthn PRF)** — Unlock your encrypted vault with **Windows Hello**, **Touch ID**, **Face ID**, or a FIDO2 security key (e.g., YubiKey), with your Master Password as a recovery fallback.
 - **Pause Toggle** — Quickly enable or disable auto-fill at any time from the popup header without clearing your saved settings.
-- **Light & Dark Mode** — Adapts automatically to your system color scheme.
+- **Color Scheme Selector** — Switch between **System**, **Light**, and **Dark** themes at any time.
 
 ---
 
@@ -114,22 +118,23 @@ Safari requires Web Extensions to be wrapped in a native Xcode app container (re
 > First time setting up HUJI OTP? Follow the [official HUJI Google Authenticator setup guide ↗](https://ca.huji.ac.il/%D7%94%D7%96%D7%93%D7%94%D7%95%D7%AA-%D7%91%D7%90%D7%9E%D7%A6%D7%A2%D7%95%D7%AA-google-authenticator) to choose your PIN prefix and obtain your QR code / Base32 secret.
 
 1. Click the **Auto Prefix OTP** icon in your browser toolbar.
-2. Enter your **9-digit ID Number**.
+2. Enter your **9-digit ID Number** and (optionally) your **MailHuji Address** (`name@mail.huji.ac.il`) for the email + OTP login form.
 3. Enter your **4-digit PIN Prefix** *(hover over or tap `?` for a visual hint)*.
 4. Load your **TOTP Secret** using any of the following:
    - Screenshot your QR code and press **`Ctrl + V`** (or **`⌘ + V`** on macOS) inside the popup.
    - Click **Upload QR Image** (or drag and drop the image into the dropzone).
    - Paste your Base32 secret key or `otpauth://...` URI directly.
-5. Click **Save Settings**.
+5. With **Autosave** enabled by default, your settings save automatically (or disable Autosave and click **Save Settings**).
 
 ---
 
 ## Privacy & Security
 
-- **100% Local Execution** — TOTP codes are calculated locally using the browser's built-in Web Crypto API (`crypto.subtle`) and saved only in local browser storage (`storage.local`).
+- **100% Local Execution** — TOTP codes are calculated locally in the extension's background worker using the browser's built-in Web Crypto API (`crypto.subtle`); raw TOTP secrets are never sent to page content scripts.
+- **Optional AES-256-GCM Vault & WebAuthn PRF** — Enable **Vault Encryption & Biometrics** in the popup to encrypt all credentials at rest (envelope encryption with PBKDF2-SHA256 + optional Windows Hello / Touch ID / Passkey unlock via WebAuthn PRF + HKDF-SHA256). Unlocked keys stay in RAM-only `storage.session`.
 - **Zero Network Activity** — No external API calls, no analytics, no telemetry, and no tracking.
 - **Minimal Permissions** — Requests only `storage` and runs exclusively on `https://idp.cc.huji.ac.il/simplesaml/module.php/hujicc/*`.
-- **Easy Data Removal** — Clear all stored credentials at any time via the **Clear** button in the popup or by uninstalling the extension.
+- **Easy Data Removal** — Clear all stored credentials or reset a locked vault at any time from the popup or by uninstalling the extension.
 
 Read the full policy in [PRIVACY.md](PRIVACY.md).
 

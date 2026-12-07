@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Auto Prefix OTP - Settings</title>
   <link rel="stylesheet" href="options.css" />
+  <script src="i18n.js"></script>
 </head>
 <body>
   <div class="container">
@@ -13,159 +14,635 @@
         <img src="icons/icon48.png" alt="Auto Prefix OTP Logo" class="logo-img" />
         <div>
           <h1>Auto Prefix OTP</h1>
-          <p class="subtitle">Login credentials &amp; TOTP generator</p>
+          <p class="subtitle" data-i18n="subtitle">Login credentials &amp; TOTP generator</p>
         </div>
       </div>
-      <label class="switch" title="Enable or pause automatic form filling">
-        <input type="checkbox" id="enabled" checked />
-        <span class="slider"></span>
-      </label>
+      <div class="header-actions">
+        <button
+          type="button"
+          id="lock-now-btn"
+          class="lock-pill-btn"
+          data-i18n="lockNowBtn"
+          data-i18n-title="lockNowTitle"
+          title="Lock vault now"
+          hidden
+        >
+          🔒 Lock
+        </button>
+        <label
+          class="switch"
+          data-i18n-title="enabledSwitchTitle"
+          title="Enable or pause automatic form filling"
+        >
+          <input type="checkbox" id="enabled" checked />
+          <span class="slider"></span>
+        </label>
+      </div>
     </header>
 
-    <div class="setup-help-bar">
-      <a
-        href="https://ca.huji.ac.il/%D7%94%D7%96%D7%93%D7%94%D7%95%D7%AA-%D7%91%D7%90%D7%9E%D7%A6%D7%A2%D7%95%D7%AA-google-authenticator"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="setup-help-link"
+    <!-- Appearance & Language Bar (always accessible, even when vault is locked) -->
+    <div class="prefs-bar">
+      <div
+        class="segmented-control"
+        role="group"
+        data-i18n-aria="themeGroupLabel"
+        aria-label="Color scheme"
       >
-        <span class="setup-help-icon">ℹ️</span>
-        <span>Don't have an OTP secret yet? <strong>Setup guide &amp; certificate tutorial ↗</strong></span>
-      </a>
-      <div class="setup-help-tooltip">
-        Click to open the official HUJI tutorial on setting up Google Authenticator, choosing your PIN prefix, and getting your OTP QR code / secret key.
+        <button
+          type="button"
+          class="seg-btn"
+          data-theme-opt="system"
+          data-i18n-title="themeSystemTitle"
+          title="Use system color scheme"
+          aria-pressed="true"
+        >
+          <span class="seg-icon" aria-hidden="true">💻</span>
+          <span data-i18n="themeSystem">System</span>
+        </button>
+        <button
+          type="button"
+          class="seg-btn"
+          data-theme-opt="light"
+          data-i18n-title="themeLightTitle"
+          title="Light color scheme"
+          aria-pressed="false"
+        >
+          <span class="seg-icon" aria-hidden="true">☀️</span>
+          <span data-i18n="themeLight">Light</span>
+        </button>
+        <button
+          type="button"
+          class="seg-btn"
+          data-theme-opt="dark"
+          data-i18n-title="themeDarkTitle"
+          title="Dark color scheme"
+          aria-pressed="false"
+        >
+          <span class="seg-icon" aria-hidden="true">🌙</span>
+          <span data-i18n="themeDark">Dark</span>
+        </button>
+      </div>
+
+      <div
+        class="segmented-control"
+        role="group"
+        data-i18n-aria="langGroupLabel"
+        aria-label="Language"
+      >
+        <button type="button" class="seg-btn" data-lang-opt="en" aria-pressed="true">English</button>
+        <button type="button" class="seg-btn" data-lang-opt="he" aria-pressed="false">עברית</button>
       </div>
     </div>
 
-    <form id="settings-form" autocomplete="off">
-      <div class="field-group">
-        <div class="label-row">
-          <label for="idNumber">ID Number</label>
-          <span class="badge-hint" id="id-badge">9 digits</span>
-        </div>
-        <input
-          type="text"
-          id="idNumber"
-          name="idNumber"
-          inputmode="numeric"
-          maxlength="9"
-          placeholder="e.g. 123456789"
-          spellcheck="false"
-        />
-        <span class="hint" id="id-hint">Auto-filled into the 9-digit ID field</span>
-      </div>
+    <!-- Locked Vault View -->
+    <section id="locked-view" class="locked-view" hidden>
+      <div class="unlock-card">
+        <div class="unlock-hero-icon">🔒</div>
+        <h2 class="unlock-title" data-i18n="vaultLockedTitle">Vault Locked</h2>
+        <p class="unlock-description" data-i18n="vaultLockedDesc">
+          Unlock to view live OTP codes and auto-fill the HUJI login page.
+        </p>
 
-      <div class="field-group">
-        <div class="label-row">
-          <div class="label-with-help">
-            <label for="prefix">Password / PIN Prefix</label>
-            <span class="help-trigger" tabindex="0" aria-label="Where to find PIN Prefix">
-              ?
-              <span class="help-popover">
-                <span class="help-popover-title">Where to set your PIN Prefix</span>
-                <img src="prefix_help_picture.jpg" alt="PIN Prefix setup help" />
-              </span>
-            </span>
+        <button type="button" id="unlock-passkey-btn" class="passkey-btn full-width-btn" hidden>
+          <span>🪪</span>
+          <span data-i18n="unlockWithPasskey">Unlock with Windows Hello / Passkey</span>
+        </button>
+
+        <div id="unlock-divider" class="unlock-divider" hidden>
+          <span data-i18n="orUnlockWithPassword">or unlock with Master Password</span>
+        </div>
+
+        <form id="unlock-form" autocomplete="off">
+          <div class="input-wrapper">
+            <input
+              type="password"
+              id="unlock-password"
+              data-i18n-placeholder="enterMasterPassword"
+              placeholder="Enter Master Password"
+              autocomplete="current-password"
+            />
+            <button
+              type="button"
+              class="toggle-vis"
+              data-target="unlock-password"
+              data-i18n-title="showHidePasswordTitle"
+              title="Show/Hide Password"
+            >
+              Show
+            </button>
+          </div>
+          <button
+            type="submit"
+            id="unlock-submit-btn"
+            class="primary-btn full-width-btn"
+            style="margin-top: 8px;"
+            data-i18n="unlockVaultBtn"
+          >
+            Unlock Vault
+          </button>
+        </form>
+
+        <p id="unlock-status" class="status-msg unlock-status" aria-live="polite"></p>
+
+        <div class="reset-vault-wrap">
+          <button type="button" id="reset-vault-btn" class="text-danger-btn" data-i18n="forgotPasswordBtn">
+            Forgot password? Reset &amp; clear vault
+          </button>
+          <div id="reset-confirm-box" class="confirm-box" hidden>
+            <p data-i18n="resetConfirmText">
+              This permanently deletes your encrypted ID, MailHuji address, PIN prefix, and TOTP secret. Continue?
+            </p>
+            <div class="confirm-actions">
+              <button type="button" id="reset-confirm-yes" class="danger-btn" data-i18n="resetConfirmYes">
+                Yes, Reset Vault
+              </button>
+              <button type="button" id="reset-confirm-no" class="secondary-btn" data-i18n="cancelBtn">
+                Cancel
+              </button>
+            </div>
           </div>
         </div>
-        <div class="input-wrapper">
+      </div>
+    </section>
+
+    <!-- Main Settings View -->
+    <div id="main-view">
+      <!-- Expandable Non-Technical "How to Start" Manual -->
+      <details class="how-to-start-card" id="how-to-start-card">
+        <summary class="how-to-start-summary">
+          <span class="how-to-start-left">
+            <span class="how-to-start-icon" aria-hidden="true">📖</span>
+            <span class="how-to-start-titles">
+              <strong data-i18n="howToStartTitle">How to Start</strong>
+              <span class="how-to-start-sub" data-i18n="howToStartSubtitle">Step-by-step setup guide</span>
+            </span>
+          </span>
+          <span class="how-to-start-chevron" aria-hidden="true">▾</span>
+        </summary>
+
+        <div class="how-to-start-body">
+          <p class="manual-intro" data-i18n="manualIntro">
+            New here? Set this up once in 2 minutes — afterwards, the extension automatically fills your ID and temporary verification code every time you visit the Hebrew University login page.
+          </p>
+
+          <ol class="manual-steps">
+            <li class="manual-step">
+              <span class="manual-step-num" aria-hidden="true">1</span>
+              <div class="manual-step-content">
+                <strong data-i18n="manualStep1Title">Generate your HUJI OTP code</strong>
+                <p data-i18n="manualStep1Body">
+                  Open the official Hebrew University OTP guide below and follow its instructions to create a new Google Authenticator card. Keep the page showing your QR code open (it closes automatically after about 2 minutes).
+                </p>
+                <a
+                  href="https://ca.huji.ac.il/%D7%94%D7%96%D7%93%D7%94%D7%95%D7%AA-%D7%91%D7%90%D7%9E%D7%A6%D7%A2%D7%95%D7%AA-google-authenticator"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="manual-huji-btn"
+                  data-i18n="manualHujiLink"
+                >
+                  Open HUJI OTP Generation &amp; Setup Guide ↗
+                </a>
+                <p class="manual-tip" data-i18n="manualStep1Tip">
+                  Tip: You can also scan the same QR code with Google Authenticator on your phone so you always have a backup.
+                </p>
+              </div>
+            </li>
+
+            <li class="manual-step">
+              <span class="manual-step-num" aria-hidden="true">2</span>
+              <div class="manual-step-content">
+                <strong data-i18n="manualStep2Title">Enter your ID Number (and optional email)</strong>
+                <p data-i18n="manualStep2Body">
+                  Type your 9-digit Israeli ID number in the ID Number box below. If you also log in with your MailHuji address (name@mail.huji.ac.il), enter it in MailHuji Address.
+                </p>
+              </div>
+            </li>
+
+            <li class="manual-step">
+              <span class="manual-step-num" aria-hidden="true">3</span>
+              <div class="manual-step-content">
+                <strong data-i18n="manualStep3Title">Enter your 4-digit PIN Prefix</strong>
+                <p data-i18n="manualStep3Body">
+                  On the HUJI QR code page, look right above the QR code for "הקוד המוביל של הכרטיס" (your 4-digit PIN prefix) and type it into Password / PIN Prefix below. Click ? next to the field to see an example picture.
+                </p>
+              </div>
+            </li>
+
+            <li class="manual-step">
+              <span class="manual-step-num" aria-hidden="true">4</span>
+              <div class="manual-step-content">
+                <strong data-i18n="manualStep4Title">Paste or upload the QR code</strong>
+                <p id="manual-step4-body" data-i18n="manualStep4Body">
+                  Take a screenshot of the QR code (Win+Shift+S), click anywhere in this popup, and press Ctrl+V — or click Paste Image / Upload QR Image. As soon as it's read, a live 6-digit code will appear under Live OTP Preview.
+                </p>
+              </div>
+            </li>
+
+            <li class="manual-step">
+              <span class="manual-step-num" aria-hidden="true">5</span>
+              <div class="manual-step-content">
+                <strong data-i18n="manualStep5Title">You're ready to log in!</strong>
+                <p data-i18n="manualStep5Body">
+                  Autosave is turned on by default, so everything saves automatically as you type (if you turn Autosave off, click Save Settings). Next time you open a HUJI login page, your fields will fill in automatically.
+                </p>
+              </div>
+            </li>
+          </ol>
+
+          <p class="manual-privacy-note" data-i18n="manualPrivacyNote">
+            100% Private: All data stays locally in your browser and is never sent anywhere. Use the top switch anytime to pause auto-fill, or open Vault Encryption below to protect your details with a Master Password or Windows Hello / Touch ID.
+          </p>
+        </div>
+      </details>
+
+      <form id="settings-form" autocomplete="off" novalidate>
+        <div class="field-group">
+          <div class="label-row">
+            <label for="idNumber" data-i18n="idLabel">ID Number</label>
+            <span class="badge-hint" id="id-badge">9 digits</span>
+          </div>
           <input
-            type="password"
-            id="prefix"
-            name="prefix"
-            placeholder="e.g. 1234"
+            type="text"
+            id="idNumber"
+            name="idNumber"
+            inputmode="numeric"
+            maxlength="9"
+            dir="auto"
+            data-i18n-placeholder="idPlaceholder"
+            placeholder="e.g. 123456789"
             spellcheck="false"
           />
-          <button type="button" class="toggle-vis" data-target="prefix" title="Show/Hide Prefix">
-            Show
-          </button>
+          <span class="hint" id="id-hint">Auto-filled into the 9-digit ID field</span>
         </div>
-        <span class="hint">Prepended before the 6-digit OTP code</span>
-      </div>
 
-      <div class="field-group">
-        <div class="label-row">
-          <div class="label-with-help">
-            <label for="secret">TOTP Secret (Base32)</label>
-            <span class="help-trigger" tabindex="0" aria-label="Where to find QR Code or Secret">
-              ?
-              <span class="help-popover">
-                <span class="help-popover-title">Where to find your QR Code &amp; Secret</span>
-                <img src="qr_help_picture.png" alt="QR Code and Secret setup help" />
-              </span>
-            </span>
+        <div class="field-group">
+          <div class="label-row">
+            <label for="mailAddress" data-i18n="mailLabel">MailHuji Address</label>
+            <span class="badge-hint" id="mail-badge">Optional</span>
           </div>
-          <button type="button" id="qr-upload-btn" class="qr-link-btn" title="Choose a QR code image file">
-            Upload QR Image
-          </button>
-        </div>
-        <div class="input-wrapper">
           <input
-            type="password"
-            id="secret"
-            name="secret"
-            placeholder="Base32 key or paste otpauth:// link"
+            type="text"
+            inputmode="email"
+            id="mailAddress"
+            name="mailAddress"
+            dir="auto"
+            data-i18n-placeholder="mailPlaceholder"
+            placeholder="e.g. name@mail.huji.ac.il"
             spellcheck="false"
           />
-          <button type="button" class="toggle-vis" data-target="secret" title="Show/Hide Secret">
-            Show
-          </button>
+          <span class="hint" id="mail-hint">Auto-filled into the MailHuji email + OTP login form</span>
         </div>
-        <input type="file" id="qr-file-input" accept="image/*" hidden />
-        <div class="qr-dropzone" id="qr-dropzone" tabindex="0" title="Click and press Ctrl+V to paste a QR code screenshot, or drag & drop an image">
-          <span class="qr-icon">📷</span>
-          <div class="qr-dropzone-text">
-            <strong>Paste QR Code (`Ctrl+V`)</strong> or drop QR image here
-          </div>
-          <button type="button" id="paste-qr-btn" class="secondary-btn">Paste Image</button>
-        </div>
-        <span class="hint" id="secret-hint">Base32 key (A–Z, 2–7) or scan/paste QR code (`otpauth://...`)</span>
-      </div>
 
-      <div class="preview-card" id="preview-card">
-        <div class="preview-top">
-          <div class="preview-info">
-            <span class="preview-label">Live OTP Preview</span>
-            <span class="preview-code" id="preview-code">------</span>
+        <div class="field-group">
+          <div class="label-row">
+            <div class="label-with-help">
+              <label for="prefix" data-i18n="prefixLabel">Password / PIN Prefix</label>
+              <span
+                class="help-trigger"
+                tabindex="0"
+                data-i18n-aria="prefixHelpAria"
+                aria-label="Where to find PIN Prefix"
+              >
+                ?
+                <span class="help-popover">
+                  <span class="help-popover-title" data-i18n="prefixHelpTitle">Where to set your PIN Prefix</span>
+                  <img src="prefix_help_picture.jpg" alt="PIN Prefix setup help" />
+                </span>
+              </span>
+            </div>
           </div>
-          <div class="preview-meta">
-            <span class="preview-timer" id="preview-timer">--s</span>
-            <button type="button" id="copy-otp-btn" class="secondary-btn" disabled title="Copy 6-digit OTP">OTP</button>
-            <button type="button" id="copy-btn" class="secondary-btn" disabled title="Copy Prefix + OTP">Copy Full</button>
+          <div class="input-wrapper" dir="ltr">
+            <input
+              type="password"
+              id="prefix"
+              name="prefix"
+              dir="auto"
+              data-i18n-placeholder="prefixPlaceholder"
+              placeholder="e.g. 1234"
+              spellcheck="false"
+            />
+            <button
+              type="button"
+              class="toggle-vis"
+              data-target="prefix"
+              data-i18n-title="showHidePrefixTitle"
+              title="Show/Hide Prefix"
+            >
+              Show
+            </button>
           </div>
+          <span class="hint" data-i18n="prefixHint">Prepended before the 6-digit OTP code</span>
         </div>
-        <div class="progress-track">
-          <div class="progress-bar" id="progress-bar"></div>
-        </div>
-      </div>
 
-      <div class="actions">
-        <div class="btn-group">
-          <button type="submit" id="save-btn" class="primary-btn">Save Settings</button>
-          <button type="button" id="clear-btn" class="ghost-btn" title="Clear saved credentials">Clear</button>
+        <div class="field-group">
+          <div class="label-row">
+            <div class="label-with-help">
+              <label for="secret" data-i18n="secretLabel">TOTP Secret (Base32)</label>
+              <span
+                class="help-trigger"
+                tabindex="0"
+                data-i18n-aria="secretHelpAria"
+                aria-label="Where to find QR Code or Secret"
+              >
+                ?
+                <span class="help-popover">
+                  <span class="help-popover-title" data-i18n="secretHelpTitle">Where to find your QR Code &amp; Secret</span>
+                  <img src="qr_help_picture.png" alt="QR Code and Secret setup help" />
+                </span>
+              </span>
+            </div>
+            <button
+              type="button"
+              id="qr-upload-btn"
+              class="qr-link-btn"
+              data-i18n="qrUploadBtn"
+              data-i18n-title="qrUploadTitle"
+              title="Choose a QR code image file"
+            >
+              Upload QR Image
+            </button>
+          </div>
+          <div class="input-wrapper" dir="ltr">
+            <input
+              type="password"
+              id="secret"
+              name="secret"
+              dir="auto"
+              data-i18n-placeholder="secretPlaceholder"
+              placeholder="Base32 key or paste otpauth:// link"
+              spellcheck="false"
+            />
+            <button
+              type="button"
+              class="toggle-vis"
+              data-target="secret"
+              data-i18n-title="showHideSecretTitle"
+              title="Show/Hide Secret"
+            >
+              Show
+            </button>
+          </div>
+          <input type="file" id="qr-file-input" accept="image/*" hidden />
+          <div class="qr-dropzone" id="qr-dropzone" tabindex="0" title="Click and press Ctrl+V to paste a QR code screenshot, or drag & drop an image">
+            <span class="qr-icon">📷</span>
+            <div class="qr-dropzone-text">
+              <strong id="qr-paste-label">Paste QR Code (Ctrl+V)</strong>
+              <span data-i18n="qrDropTrailing">or drop QR image here</span>
+            </div>
+            <button type="button" id="paste-qr-btn" class="secondary-btn" data-i18n="pasteImageBtn">Paste Image</button>
+          </div>
+          <span class="hint" id="secret-hint">Base32 key (A–Z, 2–7) or scan/paste QR code (otpauth://...)</span>
         </div>
-        <span id="status-msg" class="status-msg" aria-live="polite"></span>
-      </div>
-    </form>
+
+        <div class="preview-card" id="preview-card">
+          <div class="preview-top">
+            <div class="preview-info">
+              <span class="preview-label" data-i18n="liveOtpPreview">Live OTP Preview</span>
+              <span class="preview-code" id="preview-code" dir="ltr">------</span>
+            </div>
+            <div class="preview-meta">
+              <span class="preview-timer" id="preview-timer">--s</span>
+              <button
+                type="button"
+                id="copy-otp-btn"
+                class="secondary-btn"
+                disabled
+                data-i18n="copyOtpBtn"
+                data-i18n-title="copyOtpTitle"
+                title="Copy 6-digit OTP"
+              >
+                OTP
+              </button>
+              <button
+                type="button"
+                id="copy-btn"
+                class="secondary-btn"
+                disabled
+                data-i18n="copyFullBtn"
+                data-i18n-title="copyFullTitle"
+                title="Copy Prefix + OTP"
+              >
+                Copy Full
+              </button>
+            </div>
+          </div>
+          <div class="progress-track">
+            <div class="progress-bar" id="progress-bar"></div>
+          </div>
+        </div>
+
+        <div class="actions">
+          <div class="actions-row">
+            <label
+              class="autosave-toggle"
+              data-i18n-title="autoSaveTitle"
+              title="Automatically save changes without clicking Save"
+            >
+              <span class="switch switch-sm">
+                <input type="checkbox" id="autosave-toggle" checked />
+                <span class="slider"></span>
+              </span>
+              <span class="autosave-label" data-i18n="autoSaveLabel">Autosave</span>
+            </label>
+
+            <div class="btn-group">
+              <button type="submit" id="save-btn" class="primary-btn" data-i18n="saveBtn" hidden>
+                Save Settings
+              </button>
+              <button
+                type="button"
+                id="clear-btn"
+                class="ghost-btn"
+                data-i18n="clearBtn"
+                data-i18n-title="clearBtnTitle"
+                title="Clear saved credentials"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+          <span id="status-msg" class="status-msg" aria-live="polite"></span>
+        </div>
+      </form>
+
+      <!-- Optional Vault Encryption & WebAuthn PRF Security Panel -->
+      <details class="security-card" id="security-card">
+        <summary class="security-summary">
+          <span class="security-summary-title">
+            <span data-i18n="vaultSummaryTitle">🛡️ Vault Encryption &amp; Biometrics</span>
+            <span
+              class="help-trigger security-help-trigger"
+              tabindex="0"
+              data-i18n-aria="vaultHelpAria"
+              aria-label="What is Vault Encryption?"
+            >
+              ?
+              <span class="help-popover help-popover-text">
+                <span class="help-popover-title" data-i18n="vaultHelpTitle">What is Vault Encryption?</span>
+                <span class="help-popover-desc" data-i18n="vaultHelpDesc1">
+                  By default, your ID, MailHuji address, PIN prefix, and TOTP secret are stored locally in standard browser storage.
+                </span>
+                <span class="help-popover-desc" data-i18n-html="vaultHelpDesc2">
+                  Enabling <strong>Vault Encryption</strong> encrypts all of them on disk with <strong>AES-256-GCM</strong> using a Master Password (PBKDF2-SHA256) plus optional <strong>Windows Hello / Touch ID / Passkey</strong> unlock (WebAuthn PRF). While unlocked, the key stays in RAM only and locks automatically.
+                </span>
+              </span>
+            </span>
+          </span>
+          <span class="security-badge" id="security-badge">Off</span>
+        </summary>
+
+        <div class="security-body">
+          <!-- Setup Panel (Unencrypted) -->
+          <div id="security-setup-panel">
+            <p class="security-note" data-i18n-html="securitySetupNote">
+              Encrypt your ID, MailHuji address, PIN prefix, and TOTP secret locally with <strong>AES-256-GCM</strong> (PBKDF2-SHA256). Once enabled, you can also unlock with <strong>Windows Hello / Touch ID / Passkey</strong> (WebAuthn PRF).
+            </p>
+            <form id="enable-vault-form" autocomplete="off" class="security-form">
+              <div class="input-wrapper">
+                <input
+                  type="password"
+                  id="new-vault-password"
+                  data-i18n-placeholder="createMasterPwPlaceholder"
+                  placeholder="Create Master Password (min 6 chars)"
+                  autocomplete="new-password"
+                />
+                <button type="button" class="toggle-vis" data-target="new-vault-password">Show</button>
+              </div>
+              <input
+                type="password"
+                id="confirm-vault-password"
+                data-i18n-placeholder="confirmMasterPwPlaceholder"
+                placeholder="Confirm Master Password"
+                autocomplete="new-password"
+              />
+              <div class="security-inline-row">
+                <label for="setup-autolock" class="security-label" data-i18n="autoLockLabel">Auto-lock</label>
+                <select id="setup-autolock" class="security-select">
+                  <option value="-1" data-i18n="autoLockAfterLogin">After every login</option>
+                  <option value="15" data-i18n="autoLock15m">After 15 minutes</option>
+                  <option value="60" selected data-i18n="autoLock1h">After 1 hour</option>
+                  <option value="480" data-i18n="autoLock8h">After 8 hours</option>
+                  <option value="0" data-i18n="autoLockBrowserClose">When browser closes</option>
+                </select>
+              </div>
+              <button type="submit" id="enable-vault-btn" class="primary-btn full-width-btn" data-i18n="enableVaultBtn">
+                Enable Vault Lock (AES-256)
+              </button>
+            </form>
+          </div>
+
+          <!-- Manage Panel (Encrypted & Unlocked) -->
+          <div id="security-manage-panel" hidden>
+            <div class="security-inline-row">
+              <label for="manage-autolock" class="security-label" data-i18n="autoLockTimerLabel">Auto-lock timer</label>
+              <select id="manage-autolock" class="security-select">
+                <option value="-1" data-i18n="autoLockAfterLogin">After every login</option>
+                <option value="15" data-i18n="autoLock15m">After 15 minutes</option>
+                <option value="60" data-i18n="autoLock1h">After 1 hour</option>
+                <option value="480" data-i18n="autoLock8h">After 8 hours</option>
+                <option value="0" data-i18n="autoLockBrowserClose">When browser closes</option>
+              </select>
+            </div>
+
+            <div class="passkey-row">
+              <div class="passkey-info">
+                <span class="security-label" data-i18n="passkeyLabel">Windows Hello / Passkey</span>
+                <span class="badge-hint" id="passkey-status-pill">Not set</span>
+              </div>
+              <div class="passkey-actions">
+                <button type="button" id="enroll-passkey-btn" class="secondary-btn">Set Up</button>
+                <button type="button" id="remove-passkey-btn" class="ghost-btn compact-btn" data-i18n="passkeyRemoveBtn" hidden>Remove</button>
+              </div>
+            </div>
+            <span class="hint" id="passkey-hint">
+              Uses WebAuthn PRF for biometric or FIDO2 security key unlock (Master Password remains your recovery fallback).
+            </span>
+
+            <div class="security-sub-actions">
+              <button type="button" id="toggle-change-pw-btn" class="secondary-btn" data-i18n="changePasswordBtn">Change Password</button>
+              <button type="button" id="toggle-disable-vault-btn" class="ghost-btn compact-btn" data-i18n="disableVaultBtn">Disable Vault Lock</button>
+            </div>
+
+            <form id="change-pw-form" class="security-form sub-panel" autocomplete="off" hidden>
+              <input
+                type="password"
+                id="current-vault-password"
+                data-i18n-placeholder="currentMasterPwPlaceholder"
+                placeholder="Current Master Password"
+                autocomplete="current-password"
+              />
+              <input
+                type="password"
+                id="next-vault-password"
+                data-i18n-placeholder="newMasterPwPlaceholder"
+                placeholder="New Master Password (min 6 chars)"
+                autocomplete="new-password"
+              />
+              <input
+                type="password"
+                id="next-vault-password-confirm"
+                data-i18n-placeholder="confirmNewPwPlaceholder"
+                placeholder="Confirm New Password"
+                autocomplete="new-password"
+              />
+              <button type="submit" class="primary-btn full-width-btn" data-i18n="updateMasterPwBtn">Update Master Password</button>
+            </form>
+
+            <form id="disable-vault-form" class="security-form sub-panel" autocomplete="off" hidden>
+              <p class="security-note" data-i18n="disableVaultNote">
+                Confirm your Master Password to decrypt and revert to standard unencrypted local storage.
+              </p>
+              <input
+                type="password"
+                id="disable-vault-password"
+                data-i18n-placeholder="enterMasterPassword"
+                placeholder="Enter Master Password"
+                autocomplete="current-password"
+              />
+              <button type="submit" class="danger-btn full-width-btn" data-i18n="disableVaultBtn">Disable Vault Lock</button>
+            </form>
+          </div>
+
+          <p id="security-status" class="status-msg security-status" aria-live="polite"></p>
+        </div>
+      </details>
+    </div>
 
     <footer class="footer">
-      <span>🔒 Stored 100% locally on this browser. Never sent over the network.</span>
-      <a
-        href="https://ko-fi.com/reuvensm"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="kofi-link"
-        title="Support development on Ko-fi"
-      >
-        <svg class="kofi-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M23.881 8.948c-.773-4.085-4.859-4.593-4.859-4.593H.723c-.604 0-.679.798-.679.798s-.082 7.324-.022 11.822c.164 2.424 2.586 2.672 2.586 2.672s8.267-.023 11.966-.049c2.438-.426 2.683-2.566 2.658-3.734 4.352.24 7.422-2.831 6.649-6.916zm-11.062 3.511c-1.246 1.453-4.011 3.976-4.011 3.976s-.121.119-.31.023c-.076-.057-.108-.09-.108-.09-.443-.441-3.368-3.049-4.034-3.954-.709-.965-1.041-2.7-.091-3.71.951-1.01 3.005-1.086 4.363.407 0 0 1.565-1.782 3.468-.963 1.904.82 1.832 3.011.723 4.311zm6.173.478c-.928.116-1.682.028-1.682.028V7.284h1.77s1.971.551 1.971 2.638c0 1.913-.985 2.667-2.059 3.015z"/>
-        </svg>
-        <span>Support me on Ko-fi</span>
-      </a>
+      <span id="footer-privacy-text">🔒 Stored 100% locally on this browser. Never sent over the network.</span>
+      <div class="footer-links">
+        <a
+          href="https://github.com/reuvensm/auto-huji-otp-addon"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="github-link"
+          data-i18n-title="openSourceTitle"
+          title="View open-source code on GitHub"
+        >
+          <svg class="footer-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>
+          </svg>
+          <span data-i18n="openSourceLink">Open Source</span>
+        </a>
+        <a
+          href="https://ko-fi.com/reuvensm"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="kofi-link"
+          data-i18n-title="kofiTitle"
+          title="Support development on Ko-fi"
+        >
+          <svg class="footer-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M23.881 8.948c-.773-4.085-4.859-4.593-4.859-4.593H.723c-.604 0-.679.798-.679.798s-.082 7.324-.022 11.822c.164 2.424 2.586 2.672 2.586 2.672s8.267-.023 11.966-.049c2.438-.426 2.683-2.566 2.658-3.734 4.352.24 7.422-2.831 6.649-6.916zm-11.062 3.511c-1.246 1.453-4.011 3.976-4.011 3.976s-.121.119-.31.023c-.076-.057-.108-.09-.108-.09-.443-.441-3.368-3.049-4.034-3.954-.709-.965-1.041-2.7-.091-3.71.951-1.01 3.005-1.086 4.363.407 0 0 1.565-1.782 3.468-.963 1.904.82 1.832 3.011.723 4.311zm6.173.478c-.928.116-1.682.028-1.682.028V7.284h1.77s1.971.551 1.971 2.638c0 1.913-.985 2.667-2.059 3.015z"/>
+          </svg>
+          <span data-i18n="kofiLink">Support on Ko-fi</span>
+        </a>
+      </div>
     </footer>
   </div>
 
   <script src="jsQR.js"></script>
+  <script src="vault.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

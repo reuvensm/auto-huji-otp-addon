@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto Prefix OTP - Passkey Verification</title>
+  <link rel="stylesheet" href="options.css" />
+  <script src="i18n.js"></script>
+</head>
+<body class="unlock-window-body">
+  <div class="container unlock-window-container">
+    <header class="header">
+      <div class="header-left">
+        <img src="icons/icon48.png" alt="Auto Prefix OTP Logo" class="logo-img" />
+        <div>
+          <h1 id="page-title" data-i18n="unlockHeaderDefault">Passkey Verification</h1>
+          <p class="subtitle" id="page-subtitle" data-i18n="unlockSubtitleDefault">
+            Windows Hello, Touch ID, Face ID &amp; Security Keys
+          </p>
+        </div>
+      </div>
+    </header>
+
+    <div class="unlock-card">
+      <div class="unlock-hero-icon" id="hero-icon">🔐</div>
+      <p class="unlock-description" id="page-desc" data-i18n="unlockDescDefault">
+        Click the button below to continue with your device authenticator.
+      </p>
+
+      <button type="button" id="action-btn" class="primary-btn full-width-btn" data-i18n="unlockActionDefault">
+        Verify with Windows Hello / Passkey
+      </button>
+
+      <p class="status-msg unlock-status" id="status-msg" aria-live="polite"></p>
+
+      <button type="button" id="show-fallback-btn" class="text-danger-btn" data-i18n="useMasterPwInstead" hidden>
+        Use Master Password instead
+      </button>
+
+      <div id="fallback-box" class="unlock-fallback" hidden>
+        <div id="fallback-divider" class="unlock-divider">
+          <span data-i18n="orUnlockWithPassword">or unlock with Master Password</span>
+        </div>
+        <form id="fallback-form" autocomplete="off">
+          <div class="input-wrapper">
+            <input
+              type="password"
+              id="fallback-password"
+              data-i18n-placeholder="enterMasterPassword"
+              placeholder="Enter Master Password"
+              autocomplete="current-password"
+            />
+            <button type="button" class="toggle-vis" data-target="fallback-password">Show</button>
+          </div>
+          <button
+            type="submit"
+            class="secondary-btn full-width-btn"
+            style="margin-top: 8px; padding: 7px 12px;"
+            data-i18n="unlockWithPwBtn"
+          >
+            Unlock with Password
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="vault.js"></script>
+  <script src="unlock.js"></script>
+</body>
+</html>

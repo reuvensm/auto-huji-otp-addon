@@ -1,488 +1,1336 @@
-const extAPI = typeof browser !== "undefined" ? browser : chrome;
+(function () {
+  "use strict";
 
-const form = document.getElementById("settings-form");
-const enabledInput = document.getElementById("enabled");
-const idInput = document.getElementById("idNumber");
-const idBadge = document.getElementById("id-badge");
-const idHint = document.getElementById("id-hint");
-const prefixInput = document.getElementById("prefix");
-const secretInput = document.getElementById("secret");
-const secretHint = document.getElementById("secret-hint");
-const qrUploadBtn = document.getElementById("qr-upload-btn");
-const qrFileInput = document.getElementById("qr-file-input");
-const qrDropzone = document.getElementById("qr-dropzone");
-const pasteQrBtn = document.getElementById("paste-qr-btn");
-const previewCode = document.getElementById("preview-code");
-const previewTimer = document.getElementById("preview-timer");
-const progressBar = document.getElementById("progress-bar");
-const copyOtpBtn = document.getElementById("copy-otp-btn");
-const copyBtn = document.getElementById("copy-btn");
-const clearBtn = document.getElementById("clear-btn");
-const statusMsg = document.getElementById("status-msg");
+  const V = globalThis.VaultCrypto;
+  const I18N = globalThis.AppI18n;
+  const extAPI = V.extAPI;
 
-// Extract Base32 secret from raw key or otpauth:// URI
-function extractSecretFromPayload(raw) {
-  if (!raw) return "";
-  const trimmed = raw.trim();
-
-  // Check for otpauth:// URI or any URL/query string containing secret=...
-  const secretParamMatch = trimmed.match(/[?&]secret=([^&#\s]+)/i);
-  if (secretParamMatch && secretParamMatch[1]) {
-    try {
-      return decodeURIComponent(secretParamMatch[1]).toUpperCase().replace(/\s+/g, "");
-    } catch (_) {
-      return secretParamMatch[1].toUpperCase().replace(/\s+/g, "");
-    }
-  }
-
-  if (/^otpauth:\/\//i.test(trimmed)) {
-    try {
-      const url = new URL(trimmed);
-      const sec = url.searchParams.get("secret") || url.searchParams.get("SECRET");
-      if (sec) return sec.toUpperCase().replace(/\s+/g, "");
-    } catch (_) {
-      // Fall through
-    }
-  }
-
-  return trimmed.toUpperCase().replace(/\s+/g, "");
-}
-
-// Decode Base32 secret string into a byte array
-function base32ToBytes(base32) {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const extracted = extractSecretFromPayload(base32);
-  const clean = extracted.replace(/=+$/, "");
-  if (!clean) throw new Error("Empty Base32 secret");
-  let bits = "";
-  for (const char of clean) {
-    const val = alphabet.indexOf(char);
-    if (val === -1) throw new Error(`Invalid Base32 character: "${char}"`);
-    bits += val.toString(2).padStart(5, "0");
-  }
-  const bytes = new Uint8Array(Math.floor(bits.length / 8));
-  for (let i = 0; i < bytes.length; i++) {
-    bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
-  }
-  return bytes;
-}
-
-// Compute RFC 6238 TOTP using browser-native Web Crypto API
-async function generateTOTP(secret) {
-  const keyBytes = base32ToBytes(secret);
-  const epoch = Math.floor(Date.now() / 1000);
-  const counter = Math.floor(epoch / 30);
-
-  const counterBuffer = new ArrayBuffer(8);
-  const view = new DataView(counterBuffer);
-  view.setUint32(4, counter, false);
-
-  const cryptoKey = await crypto.subtle.importKey(
-    "raw",
-    keyBytes,
-    { name: "HMAC", hash: "SHA-1" },
-    false,
-    ["sign"]
-  );
-
-  const hmac = new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, counterBuffer));
-  const offset = hmac[hmac.length - 1] & 0x0f;
-  const code =
-    (((hmac[offset] & 0x7f) << 24) |
-      ((hmac[offset + 1] & 0xff) << 16) |
-      ((hmac[offset + 2] & 0xff) << 8) |
-      (hmac[offset + 3] & 0xff)) %
-    1000000;
-
-  return code.toString().padStart(6, "0");
-}
-
-function updateIdValidation() {
-  const val = idInput.value.trim();
-  if (!val) {
-    idBadge.textContent = "9 digits";
-    idBadge.className = "badge-hint";
-    idHint.textContent = "Auto-filled into the 9-digit ID field";
-    idHint.classList.remove("error");
-    return;
-  }
-  if (/^\d{9}$/.test(val)) {
-    idBadge.textContent = "✓ 9 digits";
-    idBadge.className = "badge-hint valid";
-    idHint.textContent = "Auto-filled into the 9-digit ID field";
-    idHint.classList.remove("error");
-  } else {
-    idBadge.textContent = `${val.length}/9 digits`;
-    idBadge.className = "badge-hint warn";
-    idHint.textContent = "ID number should be 9 numeric digits";
-    idHint.classList.add("error");
-  }
-}
-
-let currentOtp = "";
-
-async function updateLivePreview() {
-  const rawInput = secretInput.value.trim();
-  if (!rawInput) {
-    previewCode.textContent = "------";
-    previewTimer.textContent = "--s";
-    progressBar.style.width = "0%";
-    progressBar.classList.remove("expiring");
-    copyOtpBtn.disabled = true;
-    copyBtn.disabled = true;
-    currentOtp = "";
-    secretHint.textContent = "Base32 key (A–Z, 2–7) or scan/paste QR code (otpauth://...)";
-    secretHint.classList.remove("error");
-    return;
-  }
-
-  // Auto-extract if user pasted an otpauth:// URL directly into the input field
-  if (/otpauth:\/\/|[?&]secret=/i.test(rawInput)) {
-    const extracted = extractSecretFromPayload(rawInput);
-    if (extracted && extracted !== rawInput) {
-      secretInput.value = extracted;
-    }
-  }
-
-  const rawSecret = secretInput.value.trim();
-
+  // Keep a lightweight port open so background knows when settings closes (for "After every login" auto-lock)
   try {
-    const otp = await generateTOTP(rawSecret);
-    currentOtp = otp;
-    const remaining = 30 - (Math.floor(Date.now() / 1000) % 30);
-    const pct = (remaining / 30) * 100;
-    previewCode.textContent = otp;
-    previewTimer.textContent = `${remaining}s`;
-    progressBar.style.width = `${pct}%`;
-    progressBar.classList.toggle("expiring", remaining <= 5);
-    copyOtpBtn.disabled = false;
-    copyBtn.disabled = false;
-    secretHint.textContent = "Base32 key (A–Z, 2–7) or scan/paste QR code (otpauth://...)";
-    secretHint.classList.remove("error");
-  } catch (err) {
-    previewCode.textContent = "ERROR";
-    previewTimer.textContent = "--s";
-    progressBar.style.width = "0%";
-    progressBar.classList.remove("expiring");
-    copyOtpBtn.disabled = true;
-    copyBtn.disabled = true;
-    currentOtp = "";
-    secretHint.textContent = err.message || "Invalid Base32 secret";
-    secretHint.classList.add("error");
-  }
-}
-
-// Decode a QR code from an ImageBlob / File using BarcodeDetector or bundled jsQR
-async function decodeQrFromBlob(blob) {
-  const bitmapUrl = URL.createObjectURL(blob);
-  try {
-    const img = await new Promise((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error("Could not load image"));
-      image.src = bitmapUrl;
-    });
-
-    // 1. Try native BarcodeDetector first if supported
-    if ("BarcodeDetector" in window) {
-      try {
-        const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
-        const results = await detector.detect(img);
-        if (results && results.length > 0 && results[0].rawValue) {
-          return results[0].rawValue;
-        }
-      } catch (_) {
-        // Fall through to jsQR
-      }
+    if (extAPI.runtime && typeof extAPI.runtime.connect === "function") {
+      extAPI.runtime.connect({ name: "options-view" });
     }
-
-    // 2. Use bundled jsQR with multiple canvas scales & quiet-zone padding
-    if (typeof window.jsQR === "function") {
-      const attempts = [
-        { scale: 1, pad: 0 },
-        { scale: 1, pad: 24 },
-        { scale: 2, pad: 32 },
-        { scale: 600 / Math.max(img.width || 1, img.height || 1), pad: 24 }
-      ];
-
-      const canvas = document.createElement("canvas");
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-
-      for (const { scale, pad } of attempts) {
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        canvas.width = w + pad * 2;
-        canvas.height = h + pad * 2;
-
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, pad, pad, w, h);
-
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const code = window.jsQR(imageData.data, imageData.width, imageData.height, {
-          inversionAttempts: "attemptBoth"
-        });
-        if (code && code.data) {
-          return code.data;
-        }
-      }
-    }
-
-    throw new Error("No QR code found in image");
-  } finally {
-    URL.revokeObjectURL(bitmapUrl);
-  }
-}
-
-async function handleQrImageBlob(blob) {
-  try {
-    showStatus("Scanning QR...");
-    const qrText = await decodeQrFromBlob(blob);
-    const extractedSecret = extractSecretFromPayload(qrText);
-    if (!extractedSecret) {
-      showStatus("QR code has no secret", true);
-      return;
-    }
-
-    // Validate Base32
-    base32ToBytes(extractedSecret);
-
-    secretInput.value = extractedSecret;
-    await updateLivePreview();
-
-    // Auto-save secret immediately into storage.local
-    extAPI.storage.local.set({ secret: extractedSecret }, () => {
-      showStatus("✓ Secret loaded from QR!");
-    });
-  } catch (err) {
-    showStatus(err.message || "Could not read QR code", true);
-  }
-}
-
-// Listen for Ctrl+V / Paste anywhere in the page
-document.addEventListener("paste", (e) => {
-  const items = e.clipboardData && e.clipboardData.items;
-  if (!items) return;
-
-  for (const item of items) {
-    if (item.type && item.type.startsWith("image/")) {
-      e.preventDefault();
-      const blob = item.getAsFile();
-      if (blob) handleQrImageBlob(blob);
-      return;
-    }
-  }
-
-  // Also check if an otpauth:// string was pasted while not focused in id/prefix input
-  const pastedText = e.clipboardData.getData("text/plain");
-  if (pastedText && /^otpauth:\/\//i.test(pastedText.trim())) {
-    e.preventDefault();
-    const extracted = extractSecretFromPayload(pastedText);
-    try {
-      base32ToBytes(extracted);
-      secretInput.value = extracted;
-      updateLivePreview();
-      extAPI.storage.local.set({ secret: extracted }, () => {
-        showStatus("✓ Secret loaded from URI!");
-      });
-    } catch (err) {
-      showStatus("Invalid secret in URI", true);
-    }
-  }
-});
-
-// "Paste Image" button reads image from clipboard API
-pasteQrBtn.addEventListener("click", async (e) => {
-  e.stopPropagation();
-  if (!navigator.clipboard || !navigator.clipboard.read) {
-    showStatus("Press Ctrl+V to paste QR", false);
-    qrDropzone.focus();
-    return;
-  }
-  try {
-    const clipboardItems = await navigator.clipboard.read();
-    for (const item of clipboardItems) {
-      const imageType = item.types.find((t) => t.startsWith("image/"));
-      if (imageType) {
-        const blob = await item.getType(imageType);
-        await handleQrImageBlob(blob);
-        return;
-      }
-      if (item.types.includes("text/plain")) {
-        const textBlob = await item.getType("text/plain");
-        const text = await textBlob.text();
-        if (/otpauth:\/\/|[?&]secret=/i.test(text)) {
-          const extracted = extractSecretFromPayload(text);
-          base32ToBytes(extracted);
-          secretInput.value = extracted;
-          await updateLivePreview();
-          extAPI.storage.local.set({ secret: extracted }, () => {
-            showStatus("✓ Secret loaded from clipboard!");
-          });
-          return;
-        }
-      }
-    }
-    showStatus("No QR image in clipboard", true);
   } catch (_) {
-    qrDropzone.focus();
-    showStatus("Press Ctrl+V to paste QR", false);
+    // Ignore if unavailable
   }
-});
 
-// File upload picker & drag-and-drop support
-qrUploadBtn.addEventListener("click", () => qrFileInput.click());
-qrDropzone.addEventListener("click", (e) => {
-  if (e.target === pasteQrBtn) return;
-  qrDropzone.focus();
-});
+  const isApplePlatform = /Mac|iPhone|iPad|iPod/i.test(
+    (navigator.platform || "") + " " + (navigator.userAgent || "")
+  );
+  const pasteShortcut = isApplePlatform ? "\u2066⌘V\u2069" : "\u2066Ctrl+V\u2069";
+  const screenshotShortcut = isApplePlatform ? "\u2066⌘+Shift+4\u2069" : "\u2066Win+Shift+S\u2069";
 
-qrFileInput.addEventListener("change", () => {
-  const file = qrFileInput.files && qrFileInput.files[0];
-  if (file) {
-    handleQrImageBlob(file);
-    qrFileInput.value = "";
+  // Header & View containers
+  const enabledInput = document.getElementById("enabled");
+  const lockNowBtn = document.getElementById("lock-now-btn");
+  const lockedView = document.getElementById("locked-view");
+  const mainView = document.getElementById("main-view");
+  const footerPrivacyText = document.getElementById("footer-privacy-text");
+
+  // Theme & Language controls
+  const themeButtons = document.querySelectorAll("[data-theme-opt]");
+  const langButtons = document.querySelectorAll("[data-lang-opt]");
+
+  // Locked view elements
+  const unlockPasskeyBtn = document.getElementById("unlock-passkey-btn");
+  const unlockDivider = document.getElementById("unlock-divider");
+  const unlockForm = document.getElementById("unlock-form");
+  const unlockPasswordInput = document.getElementById("unlock-password");
+  const unlockSubmitBtn = document.getElementById("unlock-submit-btn");
+  const unlockStatus = document.getElementById("unlock-status");
+  const resetVaultBtn = document.getElementById("reset-vault-btn");
+  const resetConfirmBox = document.getElementById("reset-confirm-box");
+  const resetConfirmYes = document.getElementById("reset-confirm-yes");
+  const resetConfirmNo = document.getElementById("reset-confirm-no");
+
+  // Main settings form elements
+  const form = document.getElementById("settings-form");
+  const idInput = document.getElementById("idNumber");
+  const idBadge = document.getElementById("id-badge");
+  const idHint = document.getElementById("id-hint");
+  const mailInput = document.getElementById("mailAddress");
+  const mailBadge = document.getElementById("mail-badge");
+  const mailHint = document.getElementById("mail-hint");
+  const prefixInput = document.getElementById("prefix");
+  const secretInput = document.getElementById("secret");
+  const secretHint = document.getElementById("secret-hint");
+  const qrUploadBtn = document.getElementById("qr-upload-btn");
+  const qrFileInput = document.getElementById("qr-file-input");
+  const qrDropzone = document.getElementById("qr-dropzone");
+  const qrPasteLabel = document.getElementById("qr-paste-label");
+  const pasteQrBtn = document.getElementById("paste-qr-btn");
+  const previewCode = document.getElementById("preview-code");
+  const previewTimer = document.getElementById("preview-timer");
+  const progressBar = document.getElementById("progress-bar");
+  const copyOtpBtn = document.getElementById("copy-otp-btn");
+  const copyBtn = document.getElementById("copy-btn");
+  const autoSaveToggle = document.getElementById("autosave-toggle");
+  const saveBtn = document.getElementById("save-btn");
+  const clearBtn = document.getElementById("clear-btn");
+  const statusMsg = document.getElementById("status-msg");
+
+  // Security & Vault Lock elements
+  const securityCard = document.getElementById("security-card");
+  const securityBadge = document.getElementById("security-badge");
+  const securitySetupPanel = document.getElementById("security-setup-panel");
+  const securityManagePanel = document.getElementById("security-manage-panel");
+  const enableVaultForm = document.getElementById("enable-vault-form");
+  const newVaultPassword = document.getElementById("new-vault-password");
+  const confirmVaultPassword = document.getElementById("confirm-vault-password");
+  const setupAutoLock = document.getElementById("setup-autolock");
+  const enableVaultBtn = document.getElementById("enable-vault-btn");
+  const manageAutoLock = document.getElementById("manage-autolock");
+  const passkeyStatusPill = document.getElementById("passkey-status-pill");
+  const enrollPasskeyBtn = document.getElementById("enroll-passkey-btn");
+  const removePasskeyBtn = document.getElementById("remove-passkey-btn");
+  const passkeyHint = document.getElementById("passkey-hint");
+  const toggleChangePwBtn = document.getElementById("toggle-change-pw-btn");
+  const toggleDisableVaultBtn = document.getElementById("toggle-disable-vault-btn");
+  const changePwForm = document.getElementById("change-pw-form");
+  const currentVaultPassword = document.getElementById("current-vault-password");
+  const nextVaultPassword = document.getElementById("next-vault-password");
+  const nextVaultPasswordConfirm = document.getElementById("next-vault-password-confirm");
+  const disableVaultForm = document.getElementById("disable-vault-form");
+  const disableVaultPassword = document.getElementById("disable-vault-password");
+  const securityStatus = document.getElementById("security-status");
+
+  let appState = {
+    enabled: true,
+    autoSave: true,
+    vaultEncrypted: false,
+    locked: false,
+    hasPasskey: false,
+    autoLockMinutes: 60
+  };
+  let currentOtp = "";
+  let prfUnsupportedReason = "";
+  let copyOtpTimer = null;
+  let copyFullTimer = null;
+  let autoSaveTimer = null;
+  let hasUnsavedChanges = false;
+  let isSavingCredentials = false;
+  let pendingAutoSaveAfterFinish = false;
+
+  function updateThemeButtons() {
+    const activeTheme = I18N.getTheme();
+    themeButtons.forEach((btn) => {
+      const isActive = btn.getAttribute("data-theme-opt") === activeTheme;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", String(isActive));
+    });
   }
-});
 
-qrDropzone.addEventListener("dragover", (e) => {
-  e.preventDefault();
-  qrDropzone.classList.add("dragover");
-});
-
-qrDropzone.addEventListener("dragleave", () => {
-  qrDropzone.classList.remove("dragover");
-});
-
-qrDropzone.addEventListener("drop", (e) => {
-  e.preventDefault();
-  qrDropzone.classList.remove("dragover");
-  const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-  if (file && file.type.startsWith("image/")) {
-    handleQrImageBlob(file);
-  } else {
-    showStatus("Please drop an image file", true);
+  function updateLanguageButtons() {
+    const activeLang = I18N.getLanguage();
+    langButtons.forEach((btn) => {
+      const isActive = btn.getAttribute("data-lang-opt") === activeLang;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", String(isActive));
+    });
   }
-});
 
-// Load saved configuration
-function loadSettings() {
-  extAPI.storage.local.get(
-    { enabled: true, idNumber: "", prefix: "", secret: "" },
-    (items) => {
-      if (items) {
-        enabledInput.checked = items.enabled !== false;
-        idInput.value = items.idNumber || "";
-        prefixInput.value = items.prefix || "";
-        secretInput.value = items.secret || "";
+  function updateAutoSaveUI() {
+    autoSaveToggle.checked = appState.autoSave;
+    saveBtn.hidden = appState.autoSave;
+  }
+
+  function updateFooterText() {
+    footerPrivacyText.textContent = appState.vaultEncrypted
+      ? I18N.t("footerLocalEncrypted")
+      : I18N.t("footerLocalPlain");
+  }
+
+  function updateSecurityDynamicLabels() {
+    if (appState.vaultEncrypted) {
+      securityBadge.className = "security-badge active";
+      securityBadge.textContent = appState.hasPasskey
+        ? I18N.t("securityBadgeAesPasskey")
+        : I18N.t("securityBadgeAes");
+
+      if (appState.hasPasskey) {
+        passkeyStatusPill.textContent = I18N.t("passkeyEnabled");
+        passkeyStatusPill.className = "badge-hint valid";
+        enrollPasskeyBtn.textContent = I18N.t("passkeyReplaceBtn");
+        removePasskeyBtn.hidden = false;
+      } else {
+        passkeyStatusPill.textContent = I18N.t("passkeyNotSet");
+        passkeyStatusPill.className = "badge-hint";
+        enrollPasskeyBtn.textContent = I18N.t("passkeySetUpBtn");
+        removePasskeyBtn.hidden = true;
+      }
+    } else {
+      securityBadge.className = "security-badge";
+      securityBadge.textContent = I18N.t("securityBadgeOff");
+    }
+
+    passkeyHint.textContent = prfUnsupportedReason
+      ? I18N.translateError(prfUnsupportedReason, "passkeyHintDefault")
+      : I18N.t("passkeyHintDefault");
+  }
+
+  function updateToggleVisLabels() {
+    document.querySelectorAll(".toggle-vis").forEach((btn) => {
+      const targetId = btn.getAttribute("data-target");
+      const input = document.getElementById(targetId);
+      const isShown = Boolean(input && input.type !== "password");
+      btn.textContent = isShown ? I18N.t("hideBtn") : I18N.t("showBtn");
+    });
+  }
+
+  function applyTranslations() {
+    const vars = {
+      shortcut: pasteShortcut,
+      pasteShortcut,
+      screenshotShortcut
+    };
+    document.title = I18N.t("pageTitleSettings");
+    I18N.applyDomTranslations(document, vars);
+
+    qrPasteLabel.textContent = I18N.t("qrPasteStrong", vars);
+    qrDropzone.title = I18N.t("qrDropzoneTitle", vars);
+
+    updateToggleVisLabels();
+    updateSecurityDynamicLabels();
+    updateFooterText();
+    updateIdValidation();
+    updateMailValidation();
+    lastPreviewKey = "";
+    updateLivePreview();
+  }
+
+  // Clipboard helper with Safari/legacy fallback
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        return;
+      } catch (_) {
+        // Fall through
+      }
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    if (!ok) throw new Error("Copy failed");
+  }
+
+  function getCurrentTab() {
+    if (!extAPI.tabs || typeof extAPI.tabs.getCurrent !== "function") {
+      return Promise.resolve(null);
+    }
+    if (V.isBrowserNamespace) {
+      return Promise.resolve(extAPI.tabs.getCurrent()).then(
+        (tab) => tab || null,
+        () => null
+      );
+    }
+    return new Promise((resolve) => {
+      try {
+        extAPI.tabs.getCurrent((tab) => resolve(tab || null));
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  async function openPasskeyWindow(mode, source = "") {
+    const query = `mode=${encodeURIComponent(mode)}${source ? `&source=${encodeURIComponent(source)}` : ""}`;
+    const url = extAPI.runtime.getURL(`unlock.html?${query}`);
+    if (extAPI.windows && typeof extAPI.windows.create === "function") {
+      try {
+        const res = extAPI.windows.create({
+          url,
+          type: "popup",
+          width: 420,
+          height: mode === "unlock" ? 440 : 340
+        });
+        if (res && typeof res.then === "function") await res;
+        window.close();
+        return;
+      } catch (_) {
+        // Fall back to tab
+      }
+    }
+    if (extAPI.tabs && typeof extAPI.tabs.create === "function") {
+      const res = extAPI.tabs.create({ url });
+      if (res && typeof res.then === "function") await res;
+      window.close();
+    }
+  }
+
+  // Status message helpers
+  let statusTimeout;
+  function showStatus(text, isError = false) {
+    statusMsg.textContent = text;
+    statusMsg.classList.toggle("error", isError);
+    clearTimeout(statusTimeout);
+    statusTimeout = setTimeout(() => {
+      statusMsg.textContent = "";
+    }, 3500);
+  }
+
+  let securityStatusTimeout;
+  function showSecurityStatus(text, isError = false) {
+    securityStatus.textContent = text;
+    securityStatus.classList.toggle("error", isError);
+    clearTimeout(securityStatusTimeout);
+    if (!isError) {
+      securityStatusTimeout = setTimeout(() => {
+        securityStatus.textContent = "";
+      }, 4500);
+    }
+  }
+
+  function showUnlockStatus(text, isError = false) {
+    unlockStatus.textContent = text;
+    unlockStatus.classList.toggle("error", isError);
+  }
+
+  function updateIdValidation() {
+    const val = idInput.value.trim();
+    if (!val) {
+      idBadge.textContent = I18N.t("idBadgeDefault");
+      idBadge.className = "badge-hint";
+      idHint.textContent = I18N.t("idHintDefault");
+      idHint.classList.remove("error");
+      return;
+    }
+    if (/^\d{9}$/.test(val)) {
+      idBadge.textContent = I18N.t("idBadgeValid");
+      idBadge.className = "badge-hint valid";
+      idHint.textContent = I18N.t("idHintDefault");
+      idHint.classList.remove("error");
+    } else {
+      idBadge.textContent = I18N.t("idBadgePartial", { count: val.length });
+      idBadge.className = "badge-hint warn";
+      idHint.textContent = I18N.t("idHintError");
+      idHint.classList.add("error");
+    }
+  }
+
+  function updateMailValidation() {
+    const val = mailInput.value.trim();
+    if (!val) {
+      mailBadge.textContent = I18N.t("mailBadgeDefault");
+      mailBadge.className = "badge-hint";
+      mailHint.textContent = I18N.t("mailHintDefault");
+      mailHint.classList.remove("error");
+      return;
+    }
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+      mailBadge.textContent = I18N.t("mailBadgeValid");
+      mailBadge.className = "badge-hint valid";
+      mailHint.textContent = I18N.t("mailHintDefault");
+      mailHint.classList.remove("error");
+    } else {
+      mailBadge.textContent = I18N.t("mailBadgeWarn");
+      mailBadge.className = "badge-hint warn";
+      mailHint.textContent = I18N.t("mailHintError");
+      mailHint.classList.add("error");
+    }
+  }
+
+  let lastPreviewKey = "";
+
+  async function updateLivePreview() {
+    if (appState.vaultEncrypted && appState.locked) {
+      return;
+    }
+
+    const rawInput = secretInput.value.trim();
+    if (!rawInput) {
+      if (lastPreviewKey !== `EMPTY:${I18N.getLanguage()}`) {
+        lastPreviewKey = `EMPTY:${I18N.getLanguage()}`;
+        previewCode.textContent = "------";
+        previewTimer.textContent = I18N.t("timerEmpty");
+        progressBar.style.transform = "scaleX(0)";
+        progressBar.classList.remove("expiring");
+        copyOtpBtn.disabled = true;
+        copyBtn.disabled = true;
+        currentOtp = "";
+        secretHint.textContent = I18N.t("secretHintDefault");
+        secretHint.classList.remove("error");
+      }
+      return;
+    }
+
+    if (/otpauth:\/\/|[?&]secret=/i.test(rawInput)) {
+      const extracted = V.extractSecretFromPayload(rawInput);
+      if (extracted && extracted !== rawInput) {
+        secretInput.value = extracted;
+      }
+    }
+
+    const rawSecret = secretInput.value.trim();
+    try {
+      const otp = await V.generateTOTP(rawSecret);
+      const remaining = 30 - (Math.floor(Date.now() / 1000) % 30);
+      const key = `${otp}:${remaining}:${I18N.getLanguage()}`;
+      if (key === lastPreviewKey) return;
+      lastPreviewKey = key;
+
+      currentOtp = otp;
+      const scale = Math.max(0, Math.min(1, remaining / 30));
+      if (previewCode.textContent !== otp) previewCode.textContent = otp;
+      previewTimer.textContent = I18N.t("timerSeconds", { sec: remaining });
+      progressBar.style.transform = `scaleX(${scale.toFixed(4)})`;
+      progressBar.classList.toggle("expiring", remaining <= 5);
+      copyOtpBtn.disabled = false;
+      copyBtn.disabled = false;
+      if (secretHint.classList.contains("error") || secretHint.textContent !== I18N.t("secretHintDefault")) {
+        secretHint.textContent = I18N.t("secretHintDefault");
+        secretHint.classList.remove("error");
+      }
+    } catch (err) {
+      const errMsg = I18N.translateError(err && err.message, "statusInvalidBase32");
+      const key = `ERR:${errMsg}:${I18N.getLanguage()}`;
+      if (key === lastPreviewKey) return;
+      lastPreviewKey = key;
+
+      previewCode.textContent = I18N.t("previewErrorCode");
+      previewTimer.textContent = I18N.t("timerEmpty");
+      progressBar.style.transform = "scaleX(0)";
+      progressBar.classList.remove("expiring");
+      copyOtpBtn.disabled = true;
+      copyBtn.disabled = true;
+      currentOtp = "";
+      secretHint.textContent = errMsg;
+      secretHint.classList.add("error");
+    }
+  }
+
+  function renderState(state, preserveInputs = false) {
+    if (state.language === "en" || state.language === "he") {
+      I18N.applyLanguage(state.language);
+    }
+    if (state.theme) {
+      I18N.applyTheme(state.theme);
+    }
+    updateThemeButtons();
+    updateLanguageButtons();
+
+    appState = {
+      enabled: state.enabled !== false,
+      autoSave: state.autoSave !== false,
+      vaultEncrypted: Boolean(state.vaultEncrypted),
+      locked: Boolean(state.locked),
+      hasPasskey: Boolean(state.hasPasskey),
+      autoLockMinutes:
+        typeof state.autoLockMinutes === "number" ? state.autoLockMinutes : 60
+    };
+
+    enabledInput.checked = appState.enabled;
+    updateAutoSaveUI();
+
+    if (appState.vaultEncrypted && appState.locked) {
+      // Clear decrypted values from DOM while locked
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+      hasUnsavedChanges = false;
+      idInput.value = "";
+      mailInput.value = "";
+      prefixInput.value = "";
+      secretInput.value = "";
+      currentOtp = "";
+      lastPreviewKey = "";
+
+      lockNowBtn.hidden = true;
+      mainView.hidden = true;
+      lockedView.hidden = false;
+
+      unlockPasskeyBtn.hidden = !appState.hasPasskey;
+      unlockDivider.hidden = !appState.hasPasskey;
+      resetConfirmBox.hidden = true;
+      unlockPasswordInput.value = "";
+      showUnlockStatus("");
+
+      applyTranslations();
+
+      if (appState.hasPasskey) {
+        unlockPasskeyBtn.focus();
+      } else {
+        unlockPasswordInput.focus();
+      }
+      return;
+    }
+
+    lockedView.hidden = true;
+    mainView.hidden = false;
+    lockNowBtn.hidden = !appState.vaultEncrypted;
+
+    if (!preserveInputs && state.credentials) {
+      idInput.value = state.credentials.idNumber || "";
+      mailInput.value = state.credentials.mailAddress || "";
+      prefixInput.value = state.credentials.prefix || "";
+      secretInput.value = state.credentials.secret || "";
+      hasUnsavedChanges = false;
+    }
+
+    // Security card UI
+    if (appState.vaultEncrypted) {
+      securitySetupPanel.hidden = true;
+      securityManagePanel.hidden = false;
+      manageAutoLock.value = String(appState.autoLockMinutes);
+    } else {
+      securitySetupPanel.hidden = false;
+      securityManagePanel.hidden = true;
+      changePwForm.hidden = true;
+      disableVaultForm.hidden = true;
+    }
+
+    applyTranslations();
+  }
+
+  async function refreshState(preserveInputs = false, retryCount = 1) {
+    try {
+      const res = await V.sendMessage({ type: "GET_STATE" });
+      if (res && res.ok) {
+        renderState(res, preserveInputs);
+      }
+    } catch (err) {
+      if (retryCount > 0) {
+        await new Promise((r) => setTimeout(r, 200));
+        return refreshState(preserveInputs, retryCount - 1);
+      }
+      console.error("[Auto Prefix OTP] Failed to load state:", err);
+      showStatus(I18N.t("statusFailedLoadState"), true);
+    }
+  }
+
+  // Persist credentials (used by both Autosave and explicit Save Settings)
+  async function persistCredentials({ silentOnInvalidSecret = false, isAuto = false, normalizeSecretField = false } = {}) {
+    if (appState.vaultEncrypted && appState.locked) return false;
+    if (isSavingCredentials) {
+      if (isAuto) pendingAutoSaveAfterFinish = true;
+      return false;
+    }
+
+    const enabled = enabledInput.checked;
+    const idNumber = idInput.value.trim();
+    const mailAddress = mailInput.value.trim();
+    const prefix = prefixInput.value;
+    const secret = V.extractSecretFromPayload(secretInput.value);
+
+    if (secret) {
+      try {
+        V.base32ToBytes(secret);
+      } catch (_) {
+        if (!silentOnInvalidSecret) {
+          showStatus(I18N.t("statusInvalidBase32"), true);
+        }
+        return false;
+      }
+    }
+
+    isSavingCredentials = true;
+    try {
+      const res = await V.sendMessage({
+        type: "SAVE_CREDENTIALS",
+        enabled,
+        idNumber,
+        mailAddress,
+        prefix,
+        secret
+      });
+      if (!res || !res.ok) {
+        showStatus(
+          I18N.translateError(res && res.error, "statusFailedSaveSettings"),
+          true
+        );
+        return false;
+      }
+      if (mailAddress && typeof res.mailAddress === "undefined") {
+        showStatus(I18N.t("statusReloadBg"), true);
+        return false;
+      }
+      hasUnsavedChanges = false;
+      if (normalizeSecretField) {
+        secretInput.value = secret;
       }
       updateIdValidation();
+      updateMailValidation();
+      lastPreviewKey = "";
       updateLivePreview();
-    }
-  );
-}
-
-// Show status message briefly
-let statusTimeout;
-function showStatus(text, isError = false) {
-  statusMsg.textContent = text;
-  statusMsg.classList.toggle("error", isError);
-  clearTimeout(statusTimeout);
-  statusTimeout = setTimeout(() => {
-    statusMsg.textContent = "";
-  }, 3500);
-}
-
-// Save enabled toggle immediately
-enabledInput.addEventListener("change", () => {
-  const enabled = enabledInput.checked;
-  extAPI.storage.local.set({ enabled }, () => {
-    showStatus(enabled ? "Auto-fill enabled" : "Auto-fill paused");
-  });
-});
-
-// Save configuration
-form.addEventListener("submit", (e) => {
-  e.preventDefault();
-  const enabled = enabledInput.checked;
-  const idNumber = idInput.value.trim();
-  const prefix = prefixInput.value;
-  const secret = extractSecretFromPayload(secretInput.value);
-
-  if (secret) {
-    try {
-      base32ToBytes(secret);
+      if (isAuto) {
+        showStatus(
+          appState.vaultEncrypted
+            ? I18N.t("statusAutoSavedEncrypted")
+            : I18N.t("statusAutoSaved")
+        );
+      } else {
+        showStatus(
+          appState.vaultEncrypted ? I18N.t("statusSavedEncrypted") : I18N.t("statusSaved")
+        );
+      }
+      return true;
     } catch (err) {
-      showStatus("Invalid Base32 secret", true);
+      showStatus(I18N.translateError(err && err.message, "statusFailedSaveSettings"), true);
+      return false;
+    } finally {
+      isSavingCredentials = false;
+      if (pendingAutoSaveAfterFinish) {
+        pendingAutoSaveAfterFinish = false;
+        if (appState.autoSave && hasUnsavedChanges) {
+          persistCredentials({ silentOnInvalidSecret: true, isAuto: true });
+        }
+      }
+    }
+  }
+
+  function scheduleAutoSave() {
+    if (appState.vaultEncrypted && appState.locked) return;
+    hasUnsavedChanges = true;
+    if (!appState.autoSave) return;
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => {
+      autoSaveTimer = null;
+      persistCredentials({ silentOnInvalidSecret: true, isAuto: true });
+    }, 400);
+  }
+
+  function flushAutoSave() {
+    if (appState.vaultEncrypted && appState.locked) return;
+    if (!appState.autoSave || !hasUnsavedChanges) return;
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+    persistCredentials({ silentOnInvalidSecret: true, isAuto: true });
+  }
+
+  // Theme & Language switcher handlers
+  themeButtons.forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const theme = btn.getAttribute("data-theme-opt");
+      I18N.applyTheme(theme);
+      updateThemeButtons();
+      try {
+        await V.sendMessage({ type: "SET_PREFERENCES", theme: I18N.getTheme() });
+      } catch (_) {
+        showStatus(I18N.t("statusFailedSaveSetting"), true);
+      }
+    });
+  });
+
+  langButtons.forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const language = btn.getAttribute("data-lang-opt");
+      I18N.applyLanguage(language);
+      updateLanguageButtons();
+      applyTranslations();
+      try {
+        await V.sendMessage({ type: "SET_PREFERENCES", language: I18N.getLanguage() });
+      } catch (_) {
+        showStatus(I18N.t("statusFailedSaveSetting"), true);
+      }
+    });
+  });
+
+  // Autosave toggle handler
+  autoSaveToggle.addEventListener("change", async () => {
+    const nextAutoSave = autoSaveToggle.checked;
+    appState.autoSave = nextAutoSave;
+    updateAutoSaveUI();
+
+    if (!nextAutoSave) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
+
+    try {
+      const res = await V.sendMessage({ type: "SET_PREFERENCES", autoSave: nextAutoSave });
+      if (!res || !res.ok) throw new Error((res && res.error) || "Failed");
+      if (nextAutoSave && hasUnsavedChanges) {
+        const saved = await persistCredentials({
+          silentOnInvalidSecret: true,
+          isAuto: true,
+          normalizeSecretField: false
+        });
+        if (!saved) {
+          showStatus(I18N.t("statusAutoSaveEnabled"));
+        }
+      } else {
+        showStatus(
+          nextAutoSave ? I18N.t("statusAutoSaveEnabled") : I18N.t("statusAutoSaveDisabled")
+        );
+      }
+    } catch (_) {
+      showStatus(I18N.t("statusFailedSaveSetting"), true);
+    }
+  });
+
+  // Decode a QR code from an ImageBlob / File using BarcodeDetector or bundled jsQR
+  async function decodeQrFromBlob(blob) {
+    const bitmapUrl = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error("Could not load image"));
+        image.src = bitmapUrl;
+      });
+
+      if ("BarcodeDetector" in window) {
+        try {
+          const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+          const results = await detector.detect(img);
+          if (results && results.length > 0 && results[0].rawValue) {
+            return results[0].rawValue;
+          }
+        } catch (_) {
+          // Fall through to jsQR
+        }
+      }
+
+      if (typeof window.jsQR === "function") {
+        const attempts = [
+          { scale: 1, pad: 0 },
+          { scale: 1, pad: 24 },
+          { scale: 2, pad: 32 },
+          { scale: 600 / Math.max(img.width || 1, img.height || 1), pad: 24 }
+        ];
+
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+        for (const { scale, pad } of attempts) {
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          canvas.width = w + pad * 2;
+          canvas.height = h + pad * 2;
+
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, pad, pad, w, h);
+
+          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const code = window.jsQR(imageData.data, imageData.width, imageData.height, {
+            inversionAttempts: "attemptBoth"
+          });
+          if (code && code.data) {
+            return code.data;
+          }
+        }
+      }
+
+      throw new Error("No QR code found in image");
+    } finally {
+      URL.revokeObjectURL(bitmapUrl);
+    }
+  }
+
+  async function applyExtractedSecret(extractedSecret, successKey) {
+    V.base32ToBytes(extractedSecret);
+    secretInput.value = extractedSecret;
+    lastPreviewKey = "";
+    await updateLivePreview();
+
+    if (!appState.autoSave) {
+      hasUnsavedChanges = true;
+      showStatus(I18N.t("statusQrReadyToSave"));
       return;
     }
+
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+    const res = await V.sendMessage({
+      type: "SAVE_CREDENTIALS",
+      enabled: enabledInput.checked,
+      idNumber: idInput.value.trim(),
+      mailAddress: mailInput.value.trim(),
+      prefix: prefixInput.value,
+      secret: extractedSecret
+    });
+    if (!res || !res.ok) {
+      throw new Error((res && res.error) || "Failed to save secret");
+    }
+    hasUnsavedChanges = false;
+    showStatus(I18N.t(successKey));
   }
 
-  extAPI.storage.local.set({ enabled, idNumber, prefix, secret }, () => {
-    secretInput.value = secret;
+  async function handleQrImageBlob(blob) {
+    if (appState.vaultEncrypted && appState.locked) return;
+    try {
+      showStatus(I18N.t("statusScanningQr"));
+      const qrText = await decodeQrFromBlob(blob);
+      const extractedSecret = V.extractSecretFromPayload(qrText);
+      if (!extractedSecret) {
+        showStatus(I18N.t("statusQrNoSecret"), true);
+        return;
+      }
+      await applyExtractedSecret(extractedSecret, "statusQrLoaded");
+    } catch (err) {
+      showStatus(I18N.translateError(err && err.message, "statusQrReadFailed"), true);
+    }
+  }
+
+  // Listen for Ctrl+V / ⌘V paste anywhere while unlocked
+  document.addEventListener("paste", (e) => {
+    if (appState.vaultEncrypted && appState.locked) return;
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+
+    for (const item of items) {
+      if (item.type && item.type.startsWith("image/")) {
+        e.preventDefault();
+        const blob = item.getAsFile();
+        if (blob) handleQrImageBlob(blob);
+        return;
+      }
+    }
+
+    const pastedText = e.clipboardData.getData("text/plain");
+    if (pastedText && /^otpauth:\/\//i.test(pastedText.trim())) {
+      e.preventDefault();
+      const extracted = V.extractSecretFromPayload(pastedText);
+      applyExtractedSecret(extracted, "statusUriLoaded").catch((err) => {
+        showStatus(I18N.translateError(err && err.message, "statusInvalidUriSecret"), true);
+      });
+    }
+  });
+
+  pasteQrBtn.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (!navigator.clipboard || !navigator.clipboard.read) {
+      showStatus(I18N.t("statusPressShortcutPaste", { shortcut: pasteShortcut }), false);
+      qrDropzone.focus();
+      return;
+    }
+    try {
+      const clipboardItems = await navigator.clipboard.read();
+      for (const item of clipboardItems) {
+        const imageType = item.types.find((t) => t.startsWith("image/"));
+        if (imageType) {
+          const blob = await item.getType(imageType);
+          await handleQrImageBlob(blob);
+          return;
+        }
+        if (item.types.includes("text/plain")) {
+          const textBlob = await item.getType("text/plain");
+          const text = await textBlob.text();
+          if (/otpauth:\/\/|[?&]secret=/i.test(text)) {
+            const extracted = V.extractSecretFromPayload(text);
+            await applyExtractedSecret(extracted, "statusClipboardLoaded");
+            return;
+          }
+        }
+      }
+      showStatus(I18N.t("statusNoClipboardQr"), true);
+    } catch (_) {
+      qrDropzone.focus();
+      showStatus(I18N.t("statusPressShortcutPaste", { shortcut: pasteShortcut }), false);
+    }
+  });
+
+  qrUploadBtn.addEventListener("click", () => qrFileInput.click());
+  qrDropzone.addEventListener("click", (e) => {
+    if (e.target === pasteQrBtn) return;
+    qrDropzone.focus();
+  });
+
+  qrFileInput.addEventListener("change", () => {
+    const file = qrFileInput.files && qrFileInput.files[0];
+    if (file) {
+      handleQrImageBlob(file);
+      qrFileInput.value = "";
+    }
+  });
+
+  qrDropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    qrDropzone.classList.add("dragover");
+  });
+
+  qrDropzone.addEventListener("dragleave", () => {
+    qrDropzone.classList.remove("dragover");
+  });
+
+  qrDropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    qrDropzone.classList.remove("dragover");
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file && file.type.startsWith("image/")) {
+      handleQrImageBlob(file);
+    } else {
+      showStatus(I18N.t("statusDropImageFile"), true);
+    }
+  });
+
+  // Touch-friendly help popover toggle (and prevent toggling <details> when inside <summary>)
+  document.querySelectorAll(".help-trigger").forEach((trigger) => {
+    trigger.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const wasActive = trigger.classList.contains("active");
+      document.querySelectorAll(".help-trigger.active").forEach((el) => el.classList.remove("active"));
+      if (!wasActive) trigger.classList.add("active");
+    });
+  });
+
+  document.addEventListener("click", () => {
+    document.querySelectorAll(".help-trigger.active").forEach((el) => el.classList.remove("active"));
+  });
+
+  // Show/Hide password buttons
+  document.querySelectorAll(".toggle-vis").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetId = btn.getAttribute("data-target");
+      const input = document.getElementById(targetId);
+      if (!input) return;
+      const isPassword = input.type === "password";
+      input.type = isPassword ? "text" : "password";
+      btn.textContent = isPassword ? I18N.t("hideBtn") : I18N.t("showBtn");
+    });
+  });
+
+  // Auto-fill enable toggle
+  enabledInput.addEventListener("change", async () => {
+    const enabled = enabledInput.checked;
+    try {
+      const res = await V.sendMessage({ type: "SET_ENABLED", enabled });
+      if (!res || !res.ok) throw new Error((res && res.error) || "Failed");
+      appState.enabled = enabled;
+      if (!appState.locked) {
+        showStatus(enabled ? I18N.t("statusAutoFillEnabled") : I18N.t("statusAutoFillPaused"));
+      }
+    } catch (_) {
+      showStatus(I18N.t("statusFailedSaveSetting"), true);
+    }
+  });
+
+  // Save credentials (manual submit / pressing Enter)
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+    await persistCredentials({
+      silentOnInvalidSecret: false,
+      isAuto: appState.autoSave,
+      normalizeSecretField: true
+    });
+  });
+
+  // Clear credentials
+  clearBtn.addEventListener("click", async () => {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+    hasUnsavedChanges = false;
+    try {
+      const res = await V.sendMessage({ type: "CLEAR_CREDENTIALS" });
+      if (!res || !res.ok) {
+        showStatus(I18N.translateError(res && res.error, "statusFailedClear"), true);
+        return;
+      }
+      idInput.value = "";
+      mailInput.value = "";
+      prefixInput.value = "";
+      secretInput.value = "";
+      updateIdValidation();
+      updateMailValidation();
+      lastPreviewKey = "";
+      updateLivePreview();
+      showStatus(I18N.t("statusCleared"));
+    } catch (_) {
+      showStatus(I18N.t("statusFailedClear"), true);
+    }
+  });
+
+  // Copy buttons
+  copyOtpBtn.addEventListener("click", async () => {
+    if (!currentOtp) return;
+    try {
+      await copyTextToClipboard(currentOtp);
+      copyOtpBtn.textContent = I18N.t("copiedBtn");
+      clearTimeout(copyOtpTimer);
+      copyOtpTimer = setTimeout(() => {
+        copyOtpBtn.textContent = I18N.t("copyOtpBtn");
+      }, 1500);
+    } catch (_) {
+      showStatus(I18N.t("statusFailedCopy"), true);
+    }
+  });
+
+  copyBtn.addEventListener("click", async () => {
+    if (!currentOtp) return;
+    const fullValue = (prefixInput.value || "") + currentOtp;
+    try {
+      await copyTextToClipboard(fullValue);
+      copyBtn.textContent = I18N.t("copiedBtn");
+      clearTimeout(copyFullTimer);
+      copyFullTimer = setTimeout(() => {
+        copyBtn.textContent = I18N.t("copyFullBtn");
+      }, 1500);
+    } catch (_) {
+      showStatus(I18N.t("statusFailedCopy"), true);
+    }
+  });
+
+  // --- Vault Lock & WebAuthn PRF Controls ---
+
+  lockNowBtn.addEventListener("click", async () => {
+    flushAutoSave();
+    await V.sendMessage({ type: "LOCK_VAULT" });
+    await refreshState(false);
+  });
+
+  // Unlock with Master Password
+  unlockForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const password = unlockPasswordInput.value;
+    if (!password) {
+      showUnlockStatus(I18N.t("statusEnterMasterPw"), true);
+      return;
+    }
+    unlockSubmitBtn.disabled = true;
+    showUnlockStatus(I18N.t("statusDerivingKey"));
+    try {
+      const res = await V.sendMessage({
+        type: "UNLOCK_WITH_PASSWORD",
+        password,
+        source: "options"
+      });
+      if (!res || !res.ok) {
+        showUnlockStatus(
+          I18N.translateError(res && res.error, "statusIncorrectMasterPw"),
+          true
+        );
+        unlockPasswordInput.select();
+        return;
+      }
+      unlockPasswordInput.value = "";
+      await refreshState(false);
+    } catch (err) {
+      showUnlockStatus(I18N.translateError(err && err.message, "statusUnlockFailed"), true);
+    } finally {
+      unlockSubmitBtn.disabled = false;
+    }
+  });
+
+  // Unlock with Windows Hello / Passkey (WebAuthn PRF)
+  unlockPasskeyBtn.addEventListener("click", async () => {
+    const currentTab = await getCurrentTab();
+    if (!currentTab) {
+      // Running inside toolbar popup: open standalone window so OS biometric dialog doesn't abort WebAuthn
+      await openPasskeyWindow("unlock", "options");
+      return;
+    }
+
+    // Running inside a full browser tab: invoke WebAuthn PRF inline
+    unlockPasskeyBtn.disabled = true;
+    showUnlockStatus(I18N.t("statusWaitingPasskey"));
+    try {
+      const ctx = await V.sendMessage({ type: "GET_UNLOCK_CONTEXT" });
+      if (!ctx || !ctx.ok || !ctx.passkeySlot) {
+        throw new Error(I18N.t("statusNoPasskeyEnrolled"));
+      }
+      const dek = await V.unlockWithPasskeyPrf(ctx.passkeySlot);
+      const dekB64 = await V.exportDEKBase64(dek);
+      const res = await V.sendMessage({
+        type: "UNLOCK_WITH_DEK",
+        dekB64,
+        source: "options"
+      });
+      if (!res || !res.ok) {
+        throw new Error((res && res.error) || I18N.t("statusFailedUnlockVault"));
+      }
+      await refreshState(false);
+    } catch (err) {
+      showUnlockStatus(
+        I18N.translateError(err && err.message, "statusPasskeyUnlockFailed"),
+        true
+      );
+    } finally {
+      unlockPasskeyBtn.disabled = false;
+    }
+  });
+
+  // Reset forgotten vault (inline two-step confirmation so toolbar popup never closes)
+  resetVaultBtn.addEventListener("click", () => {
+    resetConfirmBox.hidden = !resetConfirmBox.hidden;
+  });
+
+  resetConfirmNo.addEventListener("click", () => {
+    resetConfirmBox.hidden = true;
+  });
+
+  resetConfirmYes.addEventListener("click", async () => {
+    await V.sendMessage({ type: "RESET_VAULT" });
+    resetConfirmBox.hidden = true;
+    await refreshState(false);
+    showStatus(I18N.t("statusVaultReset"));
+  });
+
+  // Enable Vault Lock (encrypt current credentials with Master Password)
+  enableVaultForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const password = newVaultPassword.value;
+    const confirm = confirmVaultPassword.value;
+
+    if (password.length < 6) {
+      showSecurityStatus(I18N.t("statusPwMinLength"), true);
+      return;
+    }
+    if (password !== confirm) {
+      showSecurityStatus(I18N.t("statusPwMismatch"), true);
+      return;
+    }
+
+    const secret = V.extractSecretFromPayload(secretInput.value);
+    if (secret) {
+      try {
+        V.base32ToBytes(secret);
+      } catch (_) {
+        showSecurityStatus(I18N.t("statusFixSecretBeforeEncrypt"), true);
+        return;
+      }
+    }
+
+    enableVaultBtn.disabled = true;
+    showSecurityStatus(I18N.t("statusEncryptingVault"));
+    try {
+      const parsedAutoLock = parseInt(setupAutoLock.value, 10);
+      const res = await V.sendMessage({
+        type: "ENABLE_VAULT",
+        password,
+        autoLockMinutes: Number.isNaN(parsedAutoLock) ? 60 : parsedAutoLock,
+        credentials: {
+          idNumber: idInput.value.trim(),
+          mailAddress: mailInput.value.trim(),
+          prefix: prefixInput.value,
+          secret
+        }
+      });
+      if (!res || !res.ok) {
+        showSecurityStatus(
+          I18N.translateError(res && res.error, "statusFailedEnableVault"),
+          true
+        );
+        return;
+      }
+      hasUnsavedChanges = false;
+      newVaultPassword.value = "";
+      confirmVaultPassword.value = "";
+      await refreshState(true);
+      securityCard.open = true;
+      showSecurityStatus(I18N.t("statusVaultEnabledSuccess"));
+    } catch (err) {
+      showSecurityStatus(
+        I18N.translateError(err && err.message, "statusFailedEnableVault"),
+        true
+      );
+    } finally {
+      enableVaultBtn.disabled = false;
+    }
+  });
+
+  // Auto-lock selector change
+  manageAutoLock.addEventListener("change", async () => {
+    const parsed = parseInt(manageAutoLock.value, 10);
+    const mins = Number.isNaN(parsed) ? 60 : parsed;
+    try {
+      const res = await V.sendMessage({ type: "SET_AUTO_LOCK", autoLockMinutes: mins });
+      if (!res || !res.ok) throw new Error((res && res.error) || "Failed");
+      appState.autoLockMinutes = mins;
+      showSecurityStatus(I18N.t("statusAutoLockUpdated"));
+    } catch (err) {
+      showSecurityStatus(
+        I18N.translateError(err && err.message, "statusFailedAutoLock"),
+        true
+      );
+    }
+  });
+
+  // Enroll Windows Hello / Passkey (WebAuthn PRF)
+  enrollPasskeyBtn.addEventListener("click", async () => {
+    const currentTab = await getCurrentTab();
+    if (!currentTab) {
+      await V.sendMessage({ type: "BEGIN_PASSKEY_ENROLL" }).catch(() => {});
+      await openPasskeyWindow("enroll");
+      return;
+    }
+
+    enrollPasskeyBtn.disabled = true;
+    showSecurityStatus(I18N.t("statusWaitingPasskey"));
+    try {
+      const ctx = await V.sendMessage({ type: "GET_UNLOCK_CONTEXT" });
+      if (!ctx || !ctx.ok || ctx.locked || !ctx.dekB64) {
+        throw new Error(I18N.t("statusVaultMustBeUnlocked"));
+      }
+      const dek = await V.importDEKBase64(ctx.dekB64);
+      const passkeySlot = await V.enrollPasskeyPrf(dek);
+      const res = await V.sendMessage({ type: "SAVE_PASSKEY_SLOT", passkeySlot });
+      if (!res || !res.ok) {
+        throw new Error((res && res.error) || I18N.t("statusFailedSavePasskey"));
+      }
+      await refreshState(true);
+      showSecurityStatus(I18N.t("statusPasskeyEnabledSuccess"));
+    } catch (err) {
+      showSecurityStatus(
+        I18N.translateError(err && err.message, "statusCouldNotEnablePasskey"),
+        true
+      );
+    } finally {
+      enrollPasskeyBtn.disabled = false;
+    }
+  });
+
+  // Remove passkey
+  removePasskeyBtn.addEventListener("click", async () => {
+    try {
+      const res = await V.sendMessage({ type: "REMOVE_PASSKEY_SLOT" });
+      if (!res || !res.ok) throw new Error((res && res.error) || "Failed");
+      await refreshState(true);
+      showSecurityStatus(I18N.t("statusPasskeyRemoved"));
+    } catch (err) {
+      showSecurityStatus(
+        I18N.translateError(err && err.message, "statusFailedRemovePasskey"),
+        true
+      );
+    }
+  });
+
+  // Toggle Change Password / Disable Vault sub-panels
+  toggleChangePwBtn.addEventListener("click", () => {
+    disableVaultForm.hidden = true;
+    changePwForm.hidden = !changePwForm.hidden;
+    if (!changePwForm.hidden) currentVaultPassword.focus();
+  });
+
+  toggleDisableVaultBtn.addEventListener("click", () => {
+    changePwForm.hidden = true;
+    disableVaultForm.hidden = !disableVaultForm.hidden;
+    if (!disableVaultForm.hidden) disableVaultPassword.focus();
+  });
+
+  // Change Master Password
+  changePwForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const currentPassword = currentVaultPassword.value;
+    const newPassword = nextVaultPassword.value;
+    const confirmPassword = nextVaultPasswordConfirm.value;
+
+    if (!currentPassword) {
+      showSecurityStatus(I18N.t("statusEnterCurrentPw"), true);
+      return;
+    }
+    if (newPassword.length < 6) {
+      showSecurityStatus(I18N.t("statusNewPwMinLength"), true);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showSecurityStatus(I18N.t("statusNewPwMismatch"), true);
+      return;
+    }
+
+    showSecurityStatus(I18N.t("statusUpdatingMasterPw"));
+    try {
+      const res = await V.sendMessage({
+        type: "CHANGE_PASSWORD",
+        currentPassword,
+        newPassword
+      });
+      if (!res || !res.ok) {
+        showSecurityStatus(
+          I18N.translateError(res && res.error, "statusFailedChangePw"),
+          true
+        );
+        return;
+      }
+      currentVaultPassword.value = "";
+      nextVaultPassword.value = "";
+      nextVaultPasswordConfirm.value = "";
+      changePwForm.hidden = true;
+      showSecurityStatus(I18N.t("statusMasterPwUpdated"));
+    } catch (err) {
+      showSecurityStatus(
+        I18N.translateError(err && err.message, "statusFailedChangePw"),
+        true
+      );
+    }
+  });
+
+  // Disable Vault Lock
+  disableVaultForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const password = disableVaultPassword.value;
+    if (!password) {
+      showSecurityStatus(I18N.t("statusEnterPwToConfirm"), true);
+      return;
+    }
+
+    showSecurityStatus(I18N.t("statusDecryptingVault"));
+    try {
+      const res = await V.sendMessage({ type: "DISABLE_VAULT", password });
+      if (!res || !res.ok) {
+        showSecurityStatus(
+          I18N.translateError(res && res.error, "statusIncorrectMasterPw"),
+          true
+        );
+        return;
+      }
+      disableVaultPassword.value = "";
+      disableVaultForm.hidden = true;
+      await refreshState(false);
+      showSecurityStatus(I18N.t("statusVaultDisabled"));
+    } catch (err) {
+      showSecurityStatus(
+        I18N.translateError(err && err.message, "statusFailedDisableVault"),
+        true
+      );
+    }
+  });
+
+  // Detect WebAuthn PRF support hint asynchronously
+  V.checkPrfSupport().then((cap) => {
+    if (cap.supported === false && cap.reason) {
+      prfUnsupportedReason = cap.reason;
+      passkeyHint.textContent = I18N.translateError(cap.reason, "passkeyHintDefault");
+    }
+  });
+
+  // Keep options tab in sync when unlocked/enrolled via standalone unlock.html or changed in another tab
+  if (extAPI.runtime && extAPI.runtime.onMessage) {
+    extAPI.runtime.onMessage.addListener((msg) => {
+      if (msg && msg.type === "VAULT_STATE_CHANGED") {
+        refreshState(!appState.locked);
+      }
+    });
+  }
+
+  // Credential field listeners (validation + live preview + autosave)
+  idInput.addEventListener("input", () => {
     updateIdValidation();
+    scheduleAutoSave();
+  });
+  mailInput.addEventListener("input", () => {
+    updateMailValidation();
+    scheduleAutoSave();
+  });
+  prefixInput.addEventListener("input", () => {
+    scheduleAutoSave();
+  });
+  secretInput.addEventListener("input", () => {
+    lastPreviewKey = "";
     updateLivePreview();
-    showStatus("Settings saved!");
+    scheduleAutoSave();
   });
-});
 
-// Clear credentials
-clearBtn.addEventListener("click", () => {
-  extAPI.storage.local.set({ idNumber: "", prefix: "", secret: "" }, () => {
-    idInput.value = "";
-    prefixInput.value = "";
-    secretInput.value = "";
-    updateIdValidation();
-    updateLivePreview();
-    showStatus("Cleared!");
+  [idInput, mailInput, prefixInput, secretInput].forEach((input) => {
+    input.addEventListener("blur", flushAutoSave);
   });
-});
 
-// Toggle Show/Hide for password inputs
-document.querySelectorAll(".toggle-vis").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const targetId = btn.getAttribute("data-target");
-    const input = document.getElementById(targetId);
-    if (!input) return;
-    const isPassword = input.type === "password";
-    input.type = isPassword ? "text" : "password";
-    btn.textContent = isPassword ? "Hide" : "Show";
-  });
-});
+  window.addEventListener("pagehide", flushAutoSave);
 
-// Copy 6-digit OTP only
-copyOtpBtn.addEventListener("click", async () => {
-  if (!currentOtp) return;
-  try {
-    await navigator.clipboard.writeText(currentOtp);
-    const prev = copyOtpBtn.textContent;
-    copyOtpBtn.textContent = "Copied!";
-    setTimeout(() => {
-      copyOtpBtn.textContent = prev;
-    }, 1500);
-  } catch (err) {
-    showStatus("Failed to copy", true);
-  }
-});
+  // Initial UI hydration with cached theme/language before state loads
+  updateThemeButtons();
+  updateLanguageButtons();
+  updateAutoSaveUI();
+  applyTranslations();
 
-// Copy full (prefix + OTP) button
-copyBtn.addEventListener("click", async () => {
-  if (!currentOtp) return;
-  const fullValue = (prefixInput.value || "") + currentOtp;
-  try {
-    await navigator.clipboard.writeText(fullValue);
-    const prev = copyBtn.textContent;
-    copyBtn.textContent = "Copied!";
-    setTimeout(() => {
-      copyBtn.textContent = prev;
-    }, 1500);
-  } catch (err) {
-    showStatus("Failed to copy", true);
-  }
-});
-
-idInput.addEventListener("input", updateIdValidation);
-secretInput.addEventListener("input", updateLivePreview);
-
-loadSettings();
-setInterval(updateLivePreview, 1000);
+  refreshState(false);
+  setInterval(updateLivePreview, 1000);
+})();
