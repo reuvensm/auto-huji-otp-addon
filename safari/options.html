@@ -398,7 +398,9 @@
           <div class="preview-top">
             <div class="preview-info">
               <span class="preview-label" data-i18n="liveOtpPreview">Live OTP Preview</span>
-              <span class="preview-code" id="preview-code" dir="ltr">------</span>
+              <span class="preview-code" id="preview-code" dir="ltr">
+                <span class="preview-prefix" id="preview-prefix"></span><span class="preview-otp" id="preview-otp">------</span>
+              </span>
             </div>
             <div class="preview-meta">
               <span class="preview-timer" id="preview-timer">--s</span>
@@ -604,6 +606,121 @@
           </div>
 
           <p id="security-status" class="status-msg security-status" aria-live="polite"></p>
+        </div>
+      </details>
+
+      <!-- Export & Import Settings Backup Panel -->
+      <details class="backup-card" id="backup-card">
+        <summary class="security-summary">
+          <span class="security-summary-title">
+            <span data-i18n="backupSummaryTitle">💾 Export &amp; Import Settings</span>
+          </span>
+          <span class="backup-chevron" aria-hidden="true">▾</span>
+        </summary>
+
+        <div class="security-body">
+          <!-- Export Section -->
+          <div class="backup-section">
+            <h3 class="backup-section-title" data-i18n="backupExportHeading">Export Settings</h3>
+            <p class="security-note" data-i18n="backupExportDesc">
+              Save your credentials and preferences to a backup file to transfer to another browser or device.
+            </p>
+
+            <form id="export-form" class="security-form" autocomplete="off">
+              <label class="backup-plain-checkbox">
+                <input type="checkbox" id="export-plain-toggle" />
+                <span data-i18n="backupPlainToggle">Export without encryption (not recommended)</span>
+              </label>
+
+              <div id="export-plain-warning" class="backup-danger-warning" role="alert" hidden>
+                <strong class="backup-danger-title" data-i18n="backupPlainWarningTitle">
+                  ⚠️ WARNING: Unencrypted Export!
+                </strong>
+                <p class="backup-danger-body" data-i18n="backupPlainWarningBody">
+                  This file is being exported WITHOUT encryption. Anyone who gets hold of this file will be able to read your ID, PIN prefix, and TOTP secret — and could potentially access your account!
+                </p>
+              </div>
+
+              <div id="export-password-fields" class="security-form">
+                <div class="input-wrapper">
+                  <input
+                    type="password"
+                    id="export-password"
+                    data-i18n-placeholder="backupPasswordPlaceholder"
+                    placeholder="Backup password (min 6 chars)"
+                    autocomplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    class="toggle-vis"
+                    data-target="export-password"
+                    data-i18n-title="showHidePasswordTitle"
+                    title="Show/Hide Password"
+                  >
+                    Show
+                  </button>
+                </div>
+                <input
+                  type="password"
+                  id="export-password-confirm"
+                  data-i18n-placeholder="backupPasswordConfirmPlaceholder"
+                  placeholder="Confirm backup password"
+                  autocomplete="new-password"
+                />
+              </div>
+
+              <button type="submit" id="export-submit-btn" class="primary-btn full-width-btn" data-i18n="backupExportEncryptedBtn">
+                🔒 Export Encrypted File
+              </button>
+            </form>
+          </div>
+
+          <div class="backup-divider"></div>
+
+          <!-- Import Section -->
+          <div class="backup-section">
+            <h3 class="backup-section-title" data-i18n="backupImportHeading">Import Settings</h3>
+            <p class="security-note" data-i18n="backupImportDesc">
+              Restore settings from a previously exported .json backup file (encrypted or plain).
+            </p>
+
+            <input type="file" id="import-file-input" accept=".json,application/json" hidden />
+            <button type="button" id="import-file-btn" class="secondary-btn full-width-btn backup-import-btn" data-i18n="backupImportChooseBtn">
+              📂 Choose Backup File (.json)
+            </button>
+
+            <form id="import-decrypt-form" class="security-form sub-panel" autocomplete="off" hidden>
+              <span id="import-file-label" class="backup-file-label"></span>
+              <div class="input-wrapper">
+                <input
+                  type="password"
+                  id="import-password"
+                  data-i18n-placeholder="backupImportPwPlaceholder"
+                  placeholder="Enter backup password"
+                  autocomplete="current-password"
+                />
+                <button
+                  type="button"
+                  class="toggle-vis"
+                  data-target="import-password"
+                  data-i18n-title="showHidePasswordTitle"
+                  title="Show/Hide Password"
+                >
+                  Show
+                </button>
+              </div>
+              <div class="backup-import-actions">
+                <button type="submit" id="import-decrypt-btn" class="primary-btn" data-i18n="backupImportDecryptBtn">
+                  Decrypt &amp; Import
+                </button>
+                <button type="button" id="import-cancel-btn" class="secondary-btn" data-i18n="cancelBtn">
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <p id="backup-status" class="status-msg security-status" aria-live="polite"></p>
         </div>
       </details>
     </div>

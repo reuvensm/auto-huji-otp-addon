@@ -601,6 +601,44 @@
     }
   }
 
+  // Export / Import backup encryption helpers (PBKDF2-SHA256 + AES-256-GCM)
+  async function encryptBackupPayload(payloadObj, password) {
+    const salt = randomBytes(16);
+    const kek = await derivePasswordKEK(password, salt, PBKDF2_ITERATIONS);
+    const { iv, ciphertext } = await encryptJsonWithDEK(kek, payloadObj);
+    return {
+      app: "auto-prefix-otp",
+      formatVersion: 1,
+      encrypted: true,
+      exportedAt: new Date().toISOString(),
+      kdf: "PBKDF2-SHA256",
+      iterations: PBKDF2_ITERATIONS,
+      salt: bytesToBase64(salt),
+      iv,
+      ciphertext
+    };
+  }
+
+  async function decryptBackupPayload(backupObj, password) {
+    if (!backupObj || !backupObj.salt || !backupObj.iv || !backupObj.ciphertext) {
+      throw new Error("Invalid backup file format.");
+    }
+    const salt = base64ToBytes(backupObj.salt);
+    const iterations =
+      typeof backupObj.iterations === "number" && backupObj.iterations >= 100000
+        ? backupObj.iterations
+        : PBKDF2_ITERATIONS;
+    const kek = await derivePasswordKEK(password, salt, iterations);
+    try {
+      return await decryptJsonWithDEK(kek, {
+        iv: backupObj.iv,
+        ciphertext: backupObj.ciphertext
+      });
+    } catch (_) {
+      throw new Error("Incorrect backup password.");
+    }
+  }
+
   root.VaultCrypto = {
     isBrowserNamespace,
     extAPI,
@@ -632,6 +670,8 @@
     isWebAuthnAvailable,
     checkPrfSupport,
     enrollPasskeyPrf,
-    unlockWithPasskeyPrf
+    unlockWithPasskeyPrf,
+    encryptBackupPayload,
+    decryptBackupPayload
   };
 })(typeof self !== "undefined" ? self : window);

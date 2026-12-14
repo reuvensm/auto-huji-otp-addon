@@ -60,6 +60,8 @@
   const qrPasteLabel = document.getElementById("qr-paste-label");
   const pasteQrBtn = document.getElementById("paste-qr-btn");
   const previewCode = document.getElementById("preview-code");
+  const previewPrefix = document.getElementById("preview-prefix");
+  const previewOtp = document.getElementById("preview-otp");
   const previewTimer = document.getElementById("preview-timer");
   const progressBar = document.getElementById("progress-bar");
   const copyOtpBtn = document.getElementById("copy-otp-btn");
@@ -94,6 +96,23 @@
   const disableVaultPassword = document.getElementById("disable-vault-password");
   const securityStatus = document.getElementById("security-status");
 
+  // Export & Import Backup elements
+  const exportForm = document.getElementById("export-form");
+  const exportPlainToggle = document.getElementById("export-plain-toggle");
+  const exportPlainWarning = document.getElementById("export-plain-warning");
+  const exportPasswordFields = document.getElementById("export-password-fields");
+  const exportPassword = document.getElementById("export-password");
+  const exportPasswordConfirm = document.getElementById("export-password-confirm");
+  const exportSubmitBtn = document.getElementById("export-submit-btn");
+  const importFileInput = document.getElementById("import-file-input");
+  const importFileBtn = document.getElementById("import-file-btn");
+  const importDecryptForm = document.getElementById("import-decrypt-form");
+  const importFileLabel = document.getElementById("import-file-label");
+  const importPassword = document.getElementById("import-password");
+  const importDecryptBtn = document.getElementById("import-decrypt-btn");
+  const importCancelBtn = document.getElementById("import-cancel-btn");
+  const backupStatus = document.getElementById("backup-status");
+
   let appState = {
     enabled: true,
     autoSave: true,
@@ -110,6 +129,8 @@
   let hasUnsavedChanges = false;
   let isSavingCredentials = false;
   let pendingAutoSaveAfterFinish = false;
+  let pendingEncryptedBackup = null;
+  let pendingBackupFileName = "";
 
   function updateThemeButtons() {
     const activeTheme = I18N.getTheme();
@@ -191,6 +212,10 @@
 
     updateToggleVisLabels();
     updateSecurityDynamicLabels();
+    updateExportModeUI();
+    if (pendingBackupFileName) {
+      importFileLabel.textContent = I18N.t("backupImportFileLabel", { file: pendingBackupFileName });
+    }
     updateFooterText();
     updateIdValidation();
     updateMailValidation();
@@ -292,6 +317,37 @@
     unlockStatus.classList.toggle("error", isError);
   }
 
+  let backupStatusTimeout;
+  function showBackupStatus(text, isError = false) {
+    backupStatus.textContent = text;
+    backupStatus.classList.toggle("error", isError);
+    clearTimeout(backupStatusTimeout);
+    if (!isError && text) {
+      backupStatusTimeout = setTimeout(() => {
+        backupStatus.textContent = "";
+      }, 4500);
+    }
+  }
+
+  function updateExportModeUI() {
+    const isPlain = Boolean(exportPlainToggle.checked);
+    exportPlainWarning.hidden = !isPlain;
+    exportPasswordFields.hidden = isPlain;
+    exportSubmitBtn.className = isPlain
+      ? "danger-btn full-width-btn"
+      : "primary-btn full-width-btn";
+    exportSubmitBtn.textContent = isPlain
+      ? I18N.t("backupExportPlainBtn")
+      : I18N.t("backupExportEncryptedBtn");
+  }
+
+  function resetPendingImport() {
+    pendingEncryptedBackup = null;
+    pendingBackupFileName = "";
+    importPassword.value = "";
+    importDecryptForm.hidden = true;
+  }
+
   function updateIdValidation() {
     const val = idInput.value.trim();
     if (!val) {
@@ -344,10 +400,12 @@
     }
 
     const rawInput = secretInput.value.trim();
+    const prefixVal = prefixInput.value || "";
     if (!rawInput) {
       if (lastPreviewKey !== `EMPTY:${I18N.getLanguage()}`) {
         lastPreviewKey = `EMPTY:${I18N.getLanguage()}`;
-        previewCode.textContent = "------";
+        previewPrefix.textContent = "";
+        previewOtp.textContent = "------";
         previewTimer.textContent = I18N.t("timerEmpty");
         progressBar.style.transform = "scaleX(0)";
         progressBar.classList.remove("expiring");
@@ -371,13 +429,14 @@
     try {
       const otp = await V.generateTOTP(rawSecret);
       const remaining = 30 - (Math.floor(Date.now() / 1000) % 30);
-      const key = `${otp}:${remaining}:${I18N.getLanguage()}`;
+      const key = `${prefixVal}:${otp}:${remaining}:${I18N.getLanguage()}`;
       if (key === lastPreviewKey) return;
       lastPreviewKey = key;
 
       currentOtp = otp;
       const scale = Math.max(0, Math.min(1, remaining / 30));
-      if (previewCode.textContent !== otp) previewCode.textContent = otp;
+      if (previewPrefix.textContent !== prefixVal) previewPrefix.textContent = prefixVal;
+      if (previewOtp.textContent !== otp) previewOtp.textContent = otp;
       previewTimer.textContent = I18N.t("timerSeconds", { sec: remaining });
       progressBar.style.transform = `scaleX(${scale.toFixed(4)})`;
       progressBar.classList.toggle("expiring", remaining <= 5);
@@ -393,7 +452,8 @@
       if (key === lastPreviewKey) return;
       lastPreviewKey = key;
 
-      previewCode.textContent = I18N.t("previewErrorCode");
+      previewPrefix.textContent = "";
+      previewOtp.textContent = I18N.t("previewErrorCode");
       previewTimer.textContent = I18N.t("timerEmpty");
       progressBar.style.transform = "scaleX(0)";
       progressBar.classList.remove("expiring");
@@ -439,6 +499,9 @@
       secretInput.value = "";
       currentOtp = "";
       lastPreviewKey = "";
+      exportPassword.value = "";
+      exportPasswordConfirm.value = "";
+      resetPendingImport();
 
       lockNowBtn.hidden = true;
       mainView.hidden = true;
@@ -1284,6 +1347,256 @@
     }
   });
 
+  // --- Export & Import Settings Backup ---
+
+  function downloadJsonFile(dataObj, filename) {
+    const json = JSON.stringify(dataObj, null, 2);
+    const blob = new Blob([json], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function buildCurrentBackupPayload() {
+    const rawSecret = V.extractSecretFromPayload(secretInput.value);
+    if (rawSecret) {
+      V.base32ToBytes(rawSecret);
+    }
+    return {
+      credentials: {
+        idNumber: idInput.value.trim(),
+        mailAddress: mailInput.value.trim(),
+        prefix: prefixInput.value,
+        secret: rawSecret
+      },
+      preferences: {
+        enabled: enabledInput.checked,
+        autoSave: appState.autoSave,
+        language: I18N.getLanguage(),
+        theme: I18N.getTheme()
+      }
+    };
+  }
+
+  async function applyImportedBackupPayload(payload) {
+    if (!payload || typeof payload !== "object" || !payload.credentials || typeof payload.credentials !== "object") {
+      throw new Error("Invalid backup file format.");
+    }
+
+    const creds = payload.credentials;
+    const prefs = payload.preferences && typeof payload.preferences === "object" ? payload.preferences : {};
+
+    const idNumber = typeof creds.idNumber === "string" ? creds.idNumber.trim() : "";
+    const mailAddress = typeof creds.mailAddress === "string" ? creds.mailAddress.trim() : "";
+    const prefix = typeof creds.prefix === "string" ? creds.prefix : "";
+    const secret = typeof creds.secret === "string" ? V.extractSecretFromPayload(creds.secret) : "";
+
+    if (secret) {
+      V.base32ToBytes(secret);
+    }
+
+    const enabled = typeof prefs.enabled === "boolean" ? prefs.enabled : enabledInput.checked;
+
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+
+    const saveRes = await V.sendMessage({
+      type: "SAVE_CREDENTIALS",
+      enabled,
+      idNumber,
+      mailAddress,
+      prefix,
+      secret
+    });
+    if (!saveRes || !saveRes.ok) {
+      throw new Error((saveRes && saveRes.error) || I18N.t("statusBackupImportFailed"));
+    }
+
+    const prefMsg = { type: "SET_PREFERENCES" };
+    let hasPrefUpdates = false;
+    if (prefs.language === "en" || prefs.language === "he") {
+      prefMsg.language = prefs.language;
+      hasPrefUpdates = true;
+    }
+    if (prefs.theme === "system" || prefs.theme === "light" || prefs.theme === "dark") {
+      prefMsg.theme = prefs.theme;
+      hasPrefUpdates = true;
+    }
+    if (typeof prefs.autoSave === "boolean") {
+      prefMsg.autoSave = prefs.autoSave;
+      hasPrefUpdates = true;
+    }
+    if (hasPrefUpdates) {
+      await V.sendMessage(prefMsg);
+    }
+
+    hasUnsavedChanges = false;
+    resetPendingImport();
+    await refreshState(false);
+    showBackupStatus(I18N.t("statusBackupImported"));
+  }
+
+  exportPlainToggle.addEventListener("change", () => {
+    updateExportModeUI();
+    showBackupStatus("");
+  });
+
+  exportForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (appState.vaultEncrypted && appState.locked) return;
+
+    const isPlain = Boolean(exportPlainToggle.checked);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+
+    let payload;
+    try {
+      payload = buildCurrentBackupPayload();
+    } catch (err) {
+      showBackupStatus(I18N.translateError(err && err.message, "statusInvalidBase32"), true);
+      return;
+    }
+
+    if (isPlain) {
+      const plainBackup = {
+        app: "auto-prefix-otp",
+        formatVersion: 1,
+        encrypted: false,
+        exportedAt: new Date().toISOString(),
+        credentials: payload.credentials,
+        preferences: payload.preferences
+      };
+      try {
+        downloadJsonFile(plainBackup, `auto-prefix-otp-backup-UNENCRYPTED-${dateStamp}.json`);
+        showBackupStatus(I18N.t("statusBackupExportedPlain"));
+      } catch (err) {
+        showBackupStatus(
+          I18N.translateError(err && err.message, "statusBackupExportFailed"),
+          true
+        );
+      }
+      return;
+    }
+
+    const password = exportPassword.value;
+    const confirm = exportPasswordConfirm.value;
+    if (password.length < 6) {
+      showBackupStatus(I18N.t("statusBackupPwMin"), true);
+      exportPassword.focus();
+      return;
+    }
+    if (password !== confirm) {
+      showBackupStatus(I18N.t("statusBackupPwMismatch"), true);
+      exportPasswordConfirm.focus();
+      return;
+    }
+
+    exportSubmitBtn.disabled = true;
+    showBackupStatus(I18N.t("statusBackupEncrypting"));
+    try {
+      const encryptedBackup = await V.encryptBackupPayload(payload, password);
+      downloadJsonFile(encryptedBackup, `auto-prefix-otp-backup-${dateStamp}.json`);
+      exportPassword.value = "";
+      exportPasswordConfirm.value = "";
+      showBackupStatus(I18N.t("statusBackupExportedEncrypted"));
+    } catch (err) {
+      showBackupStatus(
+        I18N.translateError(err && err.message, "statusBackupExportFailed"),
+        true
+      );
+    } finally {
+      exportSubmitBtn.disabled = false;
+    }
+  });
+
+  importFileBtn.addEventListener("click", () => {
+    importFileInput.click();
+  });
+
+  importFileInput.addEventListener("change", async () => {
+    const file = importFileInput.files && importFileInput.files[0];
+    importFileInput.value = "";
+    if (!file) return;
+
+    resetPendingImport();
+    showBackupStatus(I18N.t("statusBackupReading"));
+    try {
+      const text = await file.text();
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch (_) {
+        throw new Error("Invalid backup file format.");
+      }
+
+      if (!parsed || typeof parsed !== "object" || parsed.app !== "auto-prefix-otp") {
+        throw new Error("Invalid backup file format.");
+      }
+
+      if (parsed.encrypted === true) {
+        if (!parsed.salt || !parsed.iv || !parsed.ciphertext) {
+          throw new Error("Invalid backup file format.");
+        }
+        pendingEncryptedBackup = parsed;
+        pendingBackupFileName = file.name || "backup.json";
+        importFileLabel.textContent = I18N.t("backupImportFileLabel", {
+          file: pendingBackupFileName
+        });
+        importDecryptForm.hidden = false;
+        showBackupStatus("");
+        importPassword.focus();
+        return;
+      }
+
+      if (parsed.encrypted === false) {
+        await applyImportedBackupPayload(parsed);
+        return;
+      }
+
+      throw new Error("Invalid backup file format.");
+    } catch (err) {
+      showBackupStatus(
+        I18N.translateError(err && err.message, "statusBackupImportFailed"),
+        true
+      );
+    }
+  });
+
+  importCancelBtn.addEventListener("click", () => {
+    resetPendingImport();
+    showBackupStatus("");
+  });
+
+  importDecryptForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!pendingEncryptedBackup) return;
+    const password = importPassword.value;
+    if (!password) {
+      showBackupStatus(I18N.t("statusBackupEnterPw"), true);
+      importPassword.focus();
+      return;
+    }
+
+    importDecryptBtn.disabled = true;
+    showBackupStatus(I18N.t("statusBackupDecrypting"));
+    try {
+      const payload = await V.decryptBackupPayload(pendingEncryptedBackup, password);
+      await applyImportedBackupPayload(payload);
+    } catch (err) {
+      showBackupStatus(
+        I18N.translateError(err && err.message, "statusBackupImportFailed"),
+        true
+      );
+      importPassword.select();
+    } finally {
+      importDecryptBtn.disabled = false;
+    }
+  });
+
   // Detect WebAuthn PRF support hint asynchronously
   V.checkPrfSupport().then((cap) => {
     if (cap.supported === false && cap.reason) {
@@ -1311,6 +1624,8 @@
     scheduleAutoSave();
   });
   prefixInput.addEventListener("input", () => {
+    lastPreviewKey = "";
+    updateLivePreview();
     scheduleAutoSave();
   });
   secretInput.addEventListener("input", () => {

@@ -177,6 +177,40 @@
       disableVaultNote:
         "Confirm your Master Password to decrypt and revert to standard unencrypted local storage.",
 
+      // Export & Import Backup panel
+      backupSummaryTitle: "💾 Export & Import Settings",
+      backupExportHeading: "Export Settings",
+      backupExportDesc:
+        "Save your credentials and preferences to a backup file to transfer to another browser or device.",
+      backupPlainToggle: "Export without encryption (not recommended)",
+      backupPlainWarningTitle: "⚠️ WARNING: Unencrypted Export!",
+      backupPlainWarningBody:
+        "This file is being exported WITHOUT encryption. Anyone who gets hold of this file will be able to read your ID, PIN prefix, and TOTP secret — and could potentially access your account!",
+      backupPasswordPlaceholder: "Backup password (min 6 chars)",
+      backupPasswordConfirmPlaceholder: "Confirm backup password",
+      backupExportEncryptedBtn: "🔒 Export Encrypted File",
+      backupExportPlainBtn: "⚠️ Export Without Encryption",
+      backupImportHeading: "Import Settings",
+      backupImportDesc:
+        "Restore settings from a previously exported .json backup file (encrypted or plain).",
+      backupImportChooseBtn: "📂 Choose Backup File (.json)",
+      backupImportFileLabel: "Encrypted file: {file}",
+      backupImportPwPlaceholder: "Enter backup password",
+      backupImportDecryptBtn: "Decrypt & Import",
+      statusBackupPwMin: "Backup password must be at least 6 characters.",
+      statusBackupPwMismatch: "Backup passwords do not match.",
+      statusBackupEncrypting: "Encrypting backup...",
+      statusBackupExportedEncrypted: "✓ Encrypted backup downloaded!",
+      statusBackupExportedPlain: "✓ Unencrypted backup downloaded.",
+      statusBackupExportFailed: "Failed to export settings.",
+      statusBackupReading: "Reading backup file...",
+      statusBackupDecrypting: "Decrypting backup...",
+      statusBackupImported: "✓ Settings imported successfully!",
+      statusBackupInvalidFile: "Invalid backup file format.",
+      statusBackupWrongPassword: "Incorrect backup password.",
+      statusBackupImportFailed: "Failed to import settings.",
+      statusBackupEnterPw: "Enter the backup password.",
+
       // Footer
       footerLocalPlain: "🔒 Stored 100% locally on this browser. Never sent over the network.",
       footerLocalEncrypted: "🔐 Encrypted locally with AES-256-GCM. Never sent over the network.",
@@ -460,6 +494,40 @@
       disableVaultNote:
         "אמתו את הסיסמה הראשית כדי לפענח ולחזור לאחסון מקומי רגיל ללא הצפנה.",
 
+      // Export & Import Backup panel
+      backupSummaryTitle: "💾 ייצוא וייבוא הגדרות",
+      backupExportHeading: "ייצוא הגדרות",
+      backupExportDesc:
+        "שמרו את פרטי ההתחברות וההעדפות שלכם לקובץ גיבוי כדי להעביר לדפדפן או מכשיר אחר.",
+      backupPlainToggle: "ייצוא ללא הצפנה (לא מומלץ)",
+      backupPlainWarningTitle: "⚠️ אזהרה: ייצוא ללא הצפנה!",
+      backupPlainWarningBody:
+        "הקובץ מיוצא ללא הצפנה כלל. כל מי שיגיע לידיו הקובץ יוכל לראות את תעודת הזהות, הקוד המוביל ומפתח ה-OTP שלכם — ועלול לקבל גישה לחשבון שלכם!",
+      backupPasswordPlaceholder: "סיסמה לגיבוי (לפחות 6 תווים)",
+      backupPasswordConfirmPlaceholder: "אימות סיסמת הגיבוי",
+      backupExportEncryptedBtn: "🔒 ייצוא קובץ מוצפן",
+      backupExportPlainBtn: "⚠️ ייצוא ללא הצפנה",
+      backupImportHeading: "ייבוא הגדרות",
+      backupImportDesc:
+        "שחזרו הגדרות מקובץ גיבוי (.json) שיוצא בעבר (מוצפן או ללא הצפנה).",
+      backupImportChooseBtn: "📂 בחירת קובץ גיבוי (.json)",
+      backupImportFileLabel: "קובץ מוצפן: {file}",
+      backupImportPwPlaceholder: "הזינו את סיסמת הגיבוי",
+      backupImportDecryptBtn: "פענוח וייבוא",
+      statusBackupPwMin: "סיסמת הגיבוי חייבת להכיל לפחות 6 תווים.",
+      statusBackupPwMismatch: "סיסמאות הגיבוי אינן תואמות.",
+      statusBackupEncrypting: "מצפין קובץ גיבוי...",
+      statusBackupExportedEncrypted: "✓ קובץ הגיבוי המוצפן הורד!",
+      statusBackupExportedPlain: "✓ קובץ הגיבוי (ללא הצפנה) הורד.",
+      statusBackupExportFailed: "ייצוא ההגדרות נכשל.",
+      statusBackupReading: "קורא את קובץ הגיבוי...",
+      statusBackupDecrypting: "מפענח קובץ גיבוי...",
+      statusBackupImported: "✓ ההגדרות יובאו בהצלחה!",
+      statusBackupInvalidFile: "פורמט קובץ גיבוי לא תקין.",
+      statusBackupWrongPassword: "סיסמת הגיבוי שגויה.",
+      statusBackupImportFailed: "ייבוא ההגדרות נכשל.",
+      statusBackupEnterPw: "הזינו את סיסמת הגיבוי.",
+
       // Footer
       footerLocalPlain: "🔒 נשמר 100% מקומית בדפדפן זה. לעולם לא נשלח לרשת.",
       footerLocalEncrypted: "🔐 מוצפן מקומית ב-AES-256-GCM. לעולם לא נשלח לרשת.",
@@ -689,7 +757,9 @@
       "Passkey could not decrypt this vault. Please unlock with your Master Password.":
         "errPasskeyDecryptFailed",
       "No QR code found in image": "statusQrNotFound",
-      "Could not load image": "statusImageLoadFailed"
+      "Could not load image": "statusImageLoadFailed",
+      "Invalid backup file format.": "statusBackupInvalidFile",
+      "Incorrect backup password.": "statusBackupWrongPassword"
     };
 
     if (Object.prototype.hasOwnProperty.call(EXACT_MAP, msg)) {

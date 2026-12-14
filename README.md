@@ -101,7 +101,8 @@ Safari requires Web Extensions to be wrapped in a native Xcode app container (re
 
 - **Automatic Form Fill** — Populates both the **ID + OTP** form (`#hujicc-otp-username`, `#hujicc-otp-password`) and the **MailHuji + OTP** form (`#hujicc-username`, `#hujicc-password-input`) on the HUJI SimpleSAML login page.
 - **QR Code Paste, Drop & Upload** — Screenshot your HUJI OTP QR code (`Win + Shift + S` / `⌘ + Shift + 4`) and press **`Ctrl + V`** / **`⌘ + V`** directly in the popup, drag-and-drop a QR image, upload a file, or paste an `otpauth://` URI.
-- **Live 30-Second OTP Preview** — Displays your current 6-digit code with a real-time countdown bar and one-click **OTP** and **Copy Full** (`Prefix + OTP`) buttons.
+- **Live 30-Second OTP Preview** — Displays your static PIN prefix (highlighted in a distinct color) alongside your current 6-digit code with a real-time countdown bar and one-click **OTP** and **Copy Full** (`Prefix + OTP`) buttons.
+- **Encrypted Export & Import Backup** — Export your credentials and preferences to a password-encrypted AES-256-GCM `.json` backup file (or optional plain-text export with an explicit security warning) and restore them on any browser or device.
 - **Auto-Refresh on Expiry** — Automatically updates the password field if the login tab stays open across a 30-second TOTP window boundary.
 - **Built-in "How to Start" Manual** — Expandable, non-technical step-by-step setup guide (with direct link to the official HUJI OTP generation tutorial) plus interactive `?` visual hints showing where to locate your PIN prefix and QR code.
 - **Hebrew & English Support** — Full Hebrew (default, RTL) and English localization with an instant language switcher in the popup.

@@ -765,8 +765,19 @@ select:focus {
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
   font-size: 18px;
   font-weight: 700;
-  letter-spacing: 2.5px;
+  letter-spacing: 2px;
   color: var(--text);
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.preview-prefix {
+  color: var(--primary);
+  margin-right: 4px;
+}
+
+.preview-prefix:empty {
+  display: none;
 }
 
 .preview-meta {
@@ -1093,6 +1104,115 @@ select:focus {
 .security-status {
   text-align: start;
   min-height: 0;
+}
+
+/* Export & Import Backup Panel */
+.backup-card {
+  margin-top: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.backup-chevron {
+  font-size: 12px;
+  color: var(--muted);
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+}
+
+.backup-card[open] .backup-chevron {
+  transform: rotate(180deg);
+}
+
+.backup-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.backup-section-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.backup-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 2px 0;
+}
+
+.backup-plain-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.backup-plain-checkbox input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--danger);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.backup-danger-warning {
+  padding: 9px 11px;
+  background: rgba(220, 38, 38, 0.11);
+  border: 1.5px solid var(--danger);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.backup-danger-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--danger);
+}
+
+.backup-danger-body {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.backup-import-btn {
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
+.backup-file-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--primary);
+  word-break: break-all;
+}
+
+.backup-import-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.backup-import-actions .primary-btn {
+  flex: 1;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
+.backup-import-actions .secondary-btn {
+  padding: 7px 12px;
+  font-size: 12px;
 }
 
 /* Locked Vault & Standalone Unlock Window */
